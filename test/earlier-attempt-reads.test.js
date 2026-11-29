@@ -32,9 +32,51 @@ test('mkdocs-material\'s shape: the re-run success\'s attempt 1 passed the job, 
   const out = await ask(gh, root());
   assert.deepStrictEqual([out.failed_jobs[0].history.verdict, out.failed_jobs[0].history.notCompared], ['new', 0]);
   assert.deepStrictEqual(allListings(gh).map((s) => [s.args.resource_id, s.args.workflow_jobs_filter.filter]), [['5', 'all']]);
-  // (as in the batch, the picked run is itself at attempt 2, first triaged with no cache: still new)
-  const real = await ask(world({runs: [{...picked, attempt: 2}, rerun(5, '2026-11-05T10:00:00Z', [{attempt: 1, passed: [JOB]}]), pass(4, '2026-11-04T10:00:00Z')]}), root());
-  assert.deepStrictEqual([real.failed_jobs[0].history.verdict, real.failed_jobs[0].history.notCompared], ['new', 0]);
+});
+
+// The triaged run's own attempt before, on a cold cache: read (one listing of the pool, and the log of a job of a triaged
+// name failed there, one of the logs bound), so the answer stands on evidence -- recurring when it failed the same way, new
+// when it failed another way or not at all, unknown when it can't be read. 42374562054 itself: attempt 2, whose attempt 1
+// failed the same job with other lines ("No artifacts named ... were found").
+const SAME = ['Error: Multiple artifacts named "github-pages" were unexpectedly found for this workflow run. Artifact count is 2.'];
+const OTHER = ['Error: No artifacts named "github-pages" were found for this workflow run.'];
+const pickedAt2 = (earlier, extra = {}) => ({...picked, attempt: 2, earlier, ...extra});
+const failedAt1 = (lines) => [{attempt: 1, jobs: [{id: 81, name: JOB, step: STEP, log: runnerLog(STEP, lines)}]}];
+const others = [rerun(5, '2026-11-05T10:00:00Z', [{attempt: 1, passed: [JOB]}]), pass(4, '2026-11-04T10:00:00Z')];
+const h = (out) => out.failed_jobs[0].history;
+
+test('the picked run at attempt 2, as 42374562054 was: attempt 1 failed the job another way, so new, on evidence', async () => {
+  const gh = world({runs: [pickedAt2(failedAt1(OTHER)), ...others]});
+  const out = await ask(gh, root());
+  assert.deepStrictEqual([h(out).verdict, h(out).notCompared], ['new', 0]);
+  assert.deepStrictEqual(allListings(gh).map((s) => s.args.resource_id).sort(), ['5', '9']);
+  assert.ok(gh.seen.some((s) => s.tool === 'get_job_logs' && s.args.job_id === 81), 'attempt 1\'s log read');
+});
+
+test('attempt 1 failed the job the same way: recurring, earlierAttempt; attempt 1 passed it: new', async () => {
+  const same = await ask(world({runs: [pickedAt2(failedAt1(SAME)), ...others]}), root());
+  assert.deepStrictEqual([h(same).verdict, h(same).earlierAttempt], ['recurring', true]);
+  const passed = await ask(world({runs: [pickedAt2([{attempt: 1, passed: [JOB]}]), ...others]}), root());
+  assert.deepStrictEqual([h(passed).verdict, h(passed).notCompared], ['new', 0]);
+});
+
+test('attempt 1 can\'t be read -- no job shown there, its listing unavailable, or no log left in the bound: unknown, never new', async () => {
+  const none = await ask(world({runs: [pickedAt2([]), ...others]}), root());
+  assert.deepStrictEqual([h(none).verdict, h(none).why], ['unknown', 'history_not_compared']);
+  const down = await ask(world({runs: [pickedAt2(failedAt1(OTHER), {earlierUnavailable: true}), ...others]}), root());
+  assert.deepStrictEqual([h(down).verdict, h(down).why], ['unknown', 'history_not_compared']);
+  const bound = await ask(world({runs: [pickedAt2(failedAt1(OTHER)), ...others]}), root(), 1);
+  assert.deepStrictEqual([h(bound).verdict, h(bound).why, bound.coverage.capHit], ['unknown', 'history_not_compared', true]);
+});
+
+test('what attempt 1 showed is kept: the next call lists and reads nothing of it again, and answers the same', async () => {
+  const runs = [pickedAt2(failedAt1(SAME)), ...others];
+  const dataRoot = root();
+  await ask(world({runs}), dataRoot);
+  const gh = world({runs});
+  const again = await ask(gh, dataRoot);
+  assert.deepStrictEqual([h(again).verdict, h(again).earlierAttempt, allListings(gh).length], ['recurring', true, 0]);
+  assert.ok(!gh.seen.some((s) => s.tool === 'get_job_logs' && s.args.job_id === 81));
 });
 
 test('the twin: attempt 1 failed the job (its log not read), so it stays unknown, and so does a listing that shows no job at attempt 1', async () => {
@@ -60,4 +102,24 @@ test('within the listings pool: max_logs 2 reads two re-run successes\' attempts
   const out = await ask(gh, root(), 2);
   assert.strictEqual(allListings(gh).length, 2);
   assert.deepStrictEqual([out.failed_jobs[0].history.verdict, out.failed_jobs[0].history.notCompared, out.coverage.capHit], ['unknown', 1, true]);
+});
+
+// From /code-review medium on the attempt reads.
+test('an attempt read GitHub\'s side does not answer is reported as a listing is, and bounded with them', async () => {
+  const out = await ask(world({runs: [picked, rerun(5, '2026-11-05T10:00:00Z', [{attempt: 1, passed: [JOB]}], ), pass(4, '2026-11-04T10:00:00Z')].map((r) => (r.id === 5 ? {...r, earlierUnavailable: true} : r))}), root());
+  assert.deepStrictEqual(out.coverage.logsUnavailable, [{runId: '5', job: '(jobs unavailable)'}]);
+  assert.deepStrictEqual([h(out).verdict, h(out).notCompared], ['unknown', 1]);
+});
+
+test('a record of an attempt that failed nothing keeps its attempt beside an older failure the cache knew, so it is not read again', async () => {
+  const dataRoot = root();
+  const failedBefore = {id: 5, conclusion: 'failure', attempt: 1, at: '2026-11-05T10:00:00Z', jobs: [{id: 51, name: JOB, step: STEP, log: runnerLog(STEP, OTHER)}]};
+  await ask(world({runs: [picked, failedBefore, pass(4, '2026-11-04T10:00:00Z')]}), dataRoot);
+  // (then attempt 2 passed it, and a full re-run, attempt 3, passed too)
+  const later = {...rerun(5, '2026-11-05T10:00:00Z', [{attempt: 1, jobs: failedBefore.jobs}, {attempt: 2, passed: [JOB]}]), attempt: 3};
+  const first = await ask(world({runs: [picked, later, pass(4, '2026-11-04T10:00:00Z')]}), dataRoot);
+  assert.strictEqual(h(first).verdict, 'new');
+  const gh = world({runs: [picked, later, pass(4, '2026-11-04T10:00:00Z')]});
+  const again = await ask(gh, dataRoot);
+  assert.deepStrictEqual([h(again).verdict, allListings(gh).length], ['new', 0]);
 });

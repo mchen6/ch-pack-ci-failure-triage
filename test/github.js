@@ -63,6 +63,7 @@ function world({runs, commits = {}}) {
       const run = runs.find((r) => String(r.id) === args.resource_id);
       // (filtered "all": every attempt's jobs, each with its run_attempt -- the earlier attempts' as given, then the latest's)
       if (args.workflow_jobs_filter != null && args.workflow_jobs_filter.filter === 'all') {
+        if (run.earlierUnavailable === true) return failure('failed to list workflow jobs: unexpected status code: 502 Bad Gateway');
         const at = (attempt, failed, passed) => [...failed.map((j) => ({...jobTemplate, id: j.id, run_id: run.id, name: j.name, conclusion: 'failure', run_attempt: attempt,
           steps: [{name: j.step, status: 'completed', conclusion: 'failure', number: 1}]})), ...passed.map((name, n) => ({...jobTemplate, id: Number(`${run.id}${attempt}8${n}`),
           run_id: run.id, name, conclusion: 'success', run_attempt: attempt, steps: []}))];
