@@ -156,6 +156,22 @@ test('after an algorithm change each of the run\'s jobs still gets its turn at t
   assert.ok(fetched.includes(String(jobs[2].id)), `job c was never read again after the change (read: ${fetched.join(', ')})`);
 });
 
+// (an expired log can't come back: once tried it waits as a signed one does,
+// so a job never read gets its turn; it still never counts as signed)
+test('a job whose log has expired waits behind one never read', async () => {
+  const jobs = [job('a', FAIL('t a')), job('b', 'expired'), job('c', FAIL('t c'))];
+  const runs = () => [run(9, 90, jobs)];
+  const dataRoot = tmp();
+  const fetched = [];
+  for (let call = 0; call < 2; call++) {
+    const gh = world({runs: runs()});
+    await go(gh, {runId: '9', maxLogs: 4}, dataRoot);
+    fetched.push(...gh.seen.filter((x) => x.tool === 'get_job_logs').map((x) => String(x.args.job_id)));
+  }
+  assert.ok(fetched.includes(String(jobs[2].id)), `job c was never read (read: ${fetched.join(', ')})`);
+  assert.strictEqual(fetched.filter((id) => id === String(jobs[1].id)).length, 1, 'the expired log was read again');
+});
+
 // (and when the run's first job names no algorithm: its log had nothing to
 // sign, or has expired; the order then takes the probe's)
 for (const [what, first] of [['nothing to sign', () => NOTHING], ['expired', () => 'expired']]) {
