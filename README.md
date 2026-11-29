@@ -255,7 +255,7 @@ repository it is working in.
 `dependencies`. Only ch-access-github declares a remote (GitHub); this module
 and the step modules declare none. That is what they declare, not a
 confinement: countinghouse does not enforce a network permission yet (its
-[security model](https://github.com/mchen6/countinghouse/blob/master/docs/security-model.md)),
+[security model](https://github.com/mchen6/countinghouse/blob/v8.0.0/docs/security-model.md)),
 so their code could still open a connection. The tests use each part's tarball, recorded in
 [test/fixtures/parts](test/fixtures/parts/README.md).
 
