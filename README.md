@@ -16,7 +16,7 @@ it reached GitHub changed.
 | Code Mode, with GitHub's MCP server and `gh` | 3 / 3 | $3.52 |
 
 - **Fully correct** means the answer names the failing step and its deciding error, says which jobs
-  failed, and gives the right verdict: new, flaky or recurring. The criteria for each run were written
+  failed, and gives the right verdict: new, flaky or recurring, or that it can't be told. The criteria for each run were written
   and fixed before any answer existed.
 - Two scorers (Claude Opus 5.5 and Claude Sonnet 5.5) marked every answer without knowing which approach
   wrote it. They disagreed on 3 answers. Counting each of those against the pack still gives 4 / 4 / 3 / 3.
