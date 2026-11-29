@@ -80,7 +80,7 @@ test('the output schema is an object of one of three closed shapes, closed all t
   walk(schema.output, 'output');
   assert.deepStrictEqual(open, []);
   const shapes = schema.output.oneOf.map((s) => Object.keys(s.properties).join(','));
-  assert.deepStrictEqual(shapes, ['summary,run,failed_jobs,errors,history,owner_hint,coverage', 'status,summary,lastSuccess,coverage', 'status,summary,run,coverage']);
+  assert.deepStrictEqual(shapes, ['summary,run,failed_jobs,passed_jobs,errors,history,owner_hint,coverage', 'status,summary,lastSuccess,coverage', 'status,summary,run,coverage']);
 });
 
 test('the action is ci_failure_triage, the tool name the model sees', () => {
