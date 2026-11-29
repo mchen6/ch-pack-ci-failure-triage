@@ -2,6 +2,30 @@
 
 countinghouse scenario: one call answers "why did CI fail?" with the failing step, the error lines, the cross-run history and a measured receipt of what was read and what reached the model.
 
+## How it compares
+
+We asked Claude Code the same question about 9 recently failed CI runs in popular public Python projects,
+four ways. The model and settings were the same each time (Claude Opus 5.5, medium effort); only the way
+it reached GitHub changed.
+
+| How Claude Code reached GitHub | Fully correct, of 9 (scorer 1 / scorer 2) | Token cost for all 9 |
+|---|---|---|
+| **This pack, through ch-local** | **4 / 6** | **$1.07** |
+| GitHub's MCP server | 4 / 3 | $5.77 |
+| The `gh` CLI | 3 / 3 | $3.27 |
+| Code Mode, with GitHub's MCP server and `gh` | 3 / 3 | $3.52 |
+
+- **Fully correct** means the answer names the failing step and its deciding error, says which jobs
+  failed, and gives the right verdict: new, flaky or recurring. The criteria for each run were written
+  and fixed before any answer existed.
+- Two scorers (Claude Opus 5.5 and Claude Sonnet 5.5) marked every answer without knowing which approach
+  wrote it. They disagreed on 3 answers. Counting each of those against the pack still gives 4 / 4 / 3 / 3.
+- No approach invented a failing test, file or error.
+- The verdict is judged by the pack's own written verdict rule, which gives the pack a head start on that part.
+- **Cost** is each conversation's tokens priced at Anthropic's list prices.
+- It's a small sample: 9 runs, measured once, on this release (2026-11-29).
+  [How we measured, and the runs](docs/results-2026-11.md).
+
 **Status: preview.** Runs on [countinghouse](https://github.com/mchen6/countinghouse)
 8.0 or later. A scenario module of the countinghouse client packs: the one tool
 the model sees.
