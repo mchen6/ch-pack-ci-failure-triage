@@ -60,3 +60,17 @@ test('the answer with passed_jobs matches the declared output schema', async () 
   const out = await ask(runWith([failedJob(71, 'run (3.10)')], ['run (3.12)']));
   assert.ok(validate(out), JSON.stringify(validate.errors));
 });
+
+// From /code-review medium on passed_jobs: a passed name that redaction leaves empty is dropped, never a refused answer.
+test('a passed name redaction leaves empty is dropped; the answer and its count stand', async () => {
+  const gh = runWith([failedJob(71, 'test')], ['GONE', 'lint']);
+  const ctx = makeCtx(gh);
+  const call = ctx.call;
+  ctx.call = async (address, input) => {
+    const o = await call(address, input);
+    if (/^ch-step-redact\//.test(address)) o.output.lines = o.output.lines.map((l) => (l === 'GONE' ? '' : l));
+    return o;
+  };
+  const out = await triage({repo: 'acme/widgets', runId: '7', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: fs.mkdtempSync(path.join(os.tmpdir(), 'ch-passed-'))});
+  assert.deepStrictEqual([out.passed_jobs.count, out.passed_jobs.names], [2, ['lint']]);
+});
