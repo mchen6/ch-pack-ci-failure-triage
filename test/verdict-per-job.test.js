@@ -335,6 +335,8 @@ test('the summary quotes no job name, and stays within its bound', async () => {
 // ---- the reviewer's high ----
 // (every run's attempt: the given one, else 1)
 const attempted = async(gh, attempts, dataRoot, input = {}) => {
+  // (each run at its attempt in its jobs' listing too, as GitHub lists them)
+  for (const r of gh.runs) r.attempt = attempts[r.id] || 1;
   const ctx = makeCtx(gh);
   const call = ctx.call;
   ctx.call = async(a, i) => {
