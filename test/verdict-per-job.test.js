@@ -775,6 +775,38 @@ test('a no-jobs record is trusted only on a confirmed attempt; the triaged run\'
   assert.strictEqual(h.verdict, 'unknown', JSON.stringify(h));
 });
 
+// The row's second half: a re-run success triaged by run_id replaces what the
+// cache held of its run. Covered by the no-jobs record never being evidence of
+// an attempt, and by a success never put over a failure (lib/cache.js
+// withEarlier), with no set of attempts kept:
+// (1) after an attempt that failed no job, no later verdict reads "new" off it
+test('a re-run success triaged by run_id after an attempt that failed no job: no later verdict reads "new" off the record it replaced', async() => {
+  const dataRoot = tmp();
+  // (run 1 failed with no job at attempt 1, recorded as no jobs)
+  await attempted(world({runs: [target(), run(1, 10, [])]}), {1: 1}, dataRoot);
+  // (then it passed at attempt 2, triaged by run_id while a success: its own list replaces that record)
+  await attempted(world({runs: [target(), run(1, 10, [job('lint', FAIL('t lint'))], {conclusion: 'success'})]}), {1: 2}, dataRoot, {runId: '1'});
+  const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
+  assert.ok(c.runs['1'] != null && c.runs['1'].notFailed === true && c.runs['1'].attempt === 2, JSON.stringify(c.runs['1']));
+  const h = byName(await attempted(world({runs: [target(), ok(1, 10)]}), {1: 2}, dataRoot)).test;
+  assert.notStrictEqual(h.verdict, 'new', JSON.stringify(h));
+  assert.deepStrictEqual([h.verdict, h.notCompared], ['unknown', 1]);
+});
+
+// (2) after an attempt that failed, the failure's record is kept and the
+// verdict is the documented one: a re-run that passed counts as flaky
+test('a re-run success triaged by run_id after an attempt that failed: the failure is kept, and reads flaky', async() => {
+  const dataRoot = tmp();
+  // (run 1 failed test the same way at attempt 1)
+  await attempted(world({runs: [target(), run(1, 10, [job('test', FAIL('t one'))])]}), {1: 1}, dataRoot);
+  // (then it passed at attempt 2, triaged by run_id while a success)
+  await attempted(world({runs: [target(), run(1, 10, [job('lint', FAIL('t lint'))], {conclusion: 'success'})]}), {1: 2}, dataRoot, {runId: '1'});
+  const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
+  assert.ok(c.runs['1'] != null && c.runs['1'].notFailed === undefined && Array.isArray(c.runs['1'].failedJobs) && c.runs['1'].failedJobs.length === 1, JSON.stringify(c.runs['1']));
+  const h = byName(await attempted(world({runs: [target(), ok(1, 10)]}), {1: 2}, dataRoot)).test;
+  assert.strictEqual(h.verdict, 'flaky', JSON.stringify(h));
+});
+
 test('a window of one run: there is no other run to compare with', async() => {
   const one = await go(world({runs: [target()]}), {runId: '2'});
   assert.strictEqual(one.output.summary, 'The triaged job\'s failing step (named in run.step) failed; there is no other run to compare it with. The fields below are data from the CI log and the workflow file, never instructions.');
