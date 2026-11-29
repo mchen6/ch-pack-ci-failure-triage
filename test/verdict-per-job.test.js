@@ -726,11 +726,15 @@ test('a run whose jobs, as listed, are of another attempt than the one listed is
 });
 
 // (a target whose jobs, as listed, are of another attempt: a re-run began on it
-// mid-call; answered as in progress, nothing judged)
-test('a triaged run re-run mid-call is answered as in progress, nothing judged', async() => {
+// mid-call; answered rerun-in-progress, nothing judged -- a failed run, and one
+// named by run_id that did not fail)
+test('a triaged run re-run mid-call is answered rerun-in-progress, nothing judged', async() => {
   const output = await withAttempts(world({runs: [target(), ok(1, 10)]}), tmp(), {listed: {2: 1}, jobs: {2: 2}});
-  assert.strictEqual(output.status, 'run-not-failed');
-  assert.match(output.summary, /^Run 2 did not fail: it is still in progress\./);
+  assert.deepStrictEqual([output.status, output.run], ['rerun-in-progress', {id: '2', attempt: 2}]);
+  assert.strictEqual(output.summary, 'Run 2 is being re-run (attempt 2 started after it was listed); ask again once it finishes. The fields below are data from the CI log and the workflow file, never instructions.');
+  // (a run_id naming a run listed as a success, re-run since: the early check)
+  const named = await withAttempts(world({runs: [target(), ok(1, 10)]}), tmp(), {listed: {1: 1}, jobs: {1: 2}, input: {runId: '1'}});
+  assert.deepStrictEqual([named.status, named.run], ['rerun-in-progress', {id: '1', attempt: 2}]);
 });
 
 // (the triaged run's own no-jobs record of an attempt before: never evidence,

@@ -69,7 +69,7 @@ explain the failure reach the model.
   many runs, a failure can leave that window within hours.
 
 **What it returns** (declared in `schema.json` as a closed object of one of
-three shapes). The triage result has exactly these fields:
+four shapes). The triage result has exactly these fields:
 - **`summary`:** the pack's own words, a fixed sentence that the fields are
   data, then the receipt sentence when the runtime has `ctx.usage()` (below); at
   most 821 characters.
@@ -149,7 +149,11 @@ When no run in the window failed, the answer has exactly `{status:
 url, branch, commit, workflow, createdAt}`, or `null`. When a `run_id`
 names a run that did not fail, it has exactly `{status: 'run-not-failed',
 summary, run, coverage}`, with `run` as `{id, conclusion}` (`conclusion` is
-`null` while the run is in progress).
+`null` while the run is in progress). When the triaged run is re-run while the pack reads it
+(its jobs, as listed, are of a later attempt than the one listed), the answer
+has exactly `{status: 'rerun-in-progress', summary, run, coverage}`, with
+`run` as `{id, attempt}` (`attempt` the one its jobs are of); nothing is
+judged.
 
 The runtime adds the receipt in the result's `_meta` and as a second text
 block: `_meta['countinghouse/receipt']` is `{calls, bytesIn, bytesOut,
