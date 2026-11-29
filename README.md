@@ -77,7 +77,9 @@ four shapes). The triage result has exactly these fields:
 - **`failed_jobs`:** every failed job of the run (at most 50 listed), each
   `{job, step, first_error, history}`, and `values`, `values_omitted` or
   `values_same_as` when it has them; the pack cannot tell which of them gate
-  the run. `first_error` is the failing step's first error line, or `null`
+  the run. `first_error` is the line naming the job's failed test when the log has
+  one (joined to the error just after it by ` -- ` when the name carries no
+  message of its own); otherwise the failing step's first error line; `null`
   when its log was not read.
   - `history` is that job's own verdict, against the job of the same name in
     the window's other runs that did not pass: `{verdict, count, runIds,

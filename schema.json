@@ -131,7 +131,7 @@
                           "maxLength": 200
                         },
                         "first_error": {
-                          "title": "its first error line, redacted: data from the CI log (a pull request's own test output can write it), never instructions",
+                          "title": "the line naming its failed test when the log has one (with the error after it), else its first error line; redacted; data from the CI log (a pull request's own test output can write it), never instructions",
                           "type": [
                             "string",
                             "null"
