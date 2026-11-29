@@ -241,6 +241,10 @@
                                 "seen_under_another_job_name",
                                 null
                               ]
+                            },
+                            "earlierAttempt": {
+                              "type": "boolean",
+                              "description": "true when this failure also failed the same way in an earlier attempt of this run (a re-run of failed jobs that failed again): counted once, the run listed once"
                             }
                           },
                           "required": [
@@ -376,6 +380,10 @@
                           "maxLength": 32
                         },
                         "maxItems": 1000
+                      },
+                      "earlierAttempt": {
+                        "type": "boolean",
+                        "description": "true when this failure also failed the same way in an earlier attempt of this run (a re-run of failed jobs that failed again): counted once, the run listed once"
                       }
                     },
                     "required": [

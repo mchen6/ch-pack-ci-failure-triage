@@ -81,17 +81,22 @@ three shapes). The triage result has exactly these fields:
   when its log was not read.
   - `history` is that job's own verdict, against the job of the same name in
     the window's other runs that did not pass: `{verdict, count, runIds,
-    firstSeen, lastSeen, notCompared, why}`. `runIds` has up to
-    ten of the newest, and `count` counts them all.
+    firstSeen, lastSeen, notCompared, why}`, and `earlierAttempt: true` when
+    this failure also failed the same way in an earlier attempt of this run (a
+    re-run of failed jobs that failed again: counted once, the run listed
+    once, so a `recurring` count can be 1). `runIds` has up to ten of the
+    newest, and `count` counts them all.
   - `verdict` is `new`, `flaky`, `recurring` or `unknown`:
-    - `new`: this job's failure is in no other run compared in the window, and
-      no failure after it went unread.
+    - `new`: this job's failure is in no other run compared in the window,
+      nor in an earlier attempt of this run, and no failure after it went
+      unread.
     - `flaky`: the same failure is on a commit that also passed in the window
       (a re-run that passed counts), or on one branch it alternated with
       passing runs at least twice (failed, passed, failed), even when a fix
       came in between.
-    - `recurring`: the same failure is in more than one run compared, and it
-      is not flaky. Runs after this one count too.
+    - `recurring`: the same failure is in more than one run compared, or in
+      an earlier attempt of this run, and it is not flaky. Runs after this one
+      count too.
     - `unknown` does not say whether the failure is new: `why` says whether
       this job's own log was not read (`own_log_not_read`), some runs could
       not be compared (`history_not_compared`; `notCompared` counts the runs),
