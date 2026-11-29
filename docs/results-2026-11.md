@@ -31,6 +31,8 @@ What each setup had:
 
 The pack's code and its parts' code are the same as measured. Since then, only their publish workflows, which aren't part of the packages, and their documentation have changed.
 
+One of the runtime's own dependencies moved after the measurement: cross-spawn, which the MCP SDK uses, went from 7.1.0 to 7.1.2, whose changes are fixes to how commands and batch files are handled on Windows.
+
 ## How the runs were picked
 
 A fixed rule, decided by GitHub's API alone, before any log was read:
