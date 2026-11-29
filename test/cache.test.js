@@ -184,3 +184,43 @@ test('a cache write\'s temp file is its own', () => {
   }
   assert.strictEqual(new Set(temps).size, 2, temps.join());
 });
+
+// The cache is pruned on write to the newest runs any window can list
+// (lib/window.js, newest first by GitHub's listing), ranked by run id (ids
+// grow): a run older than that many newer runs is not listed again. A run
+// written now, or listed now, is kept however old.
+test('a write keeps the newest runs by id, with their jobs, and those listed or written now; an older one goes', () => {
+  const {KEEP_RUNS} = require('../lib/cache');
+  const root = tmp();
+  const runs = {};
+  for (let i = 1; i <= KEEP_RUNS + 5; i++) {
+    // (a time that misleads: the newest by id is dated first, and one entry has none)
+    const createdAt = i === KEEP_RUNS + 5 ? undefined : new Date(Date.UTC(2026, 0, 1) + (KEEP_RUNS + 5 - i) * 60000).toISOString();
+    runs[i] = {failedJobs: [['a'.repeat(64), String(i * 10)]], keyId: 'abcdef01', conclusion: 'failure', commit: 'c', ...(createdAt ? {createdAt} : {createdAt: 'not a time'})};
+    runs[`${i}/${i * 10}`] = {jobId: i * 10, signature: 'b'.repeat(64), algorithm: 'x', step: null, commit: 'c', ...(createdAt ? {createdAt} : {})};
+  }
+  seed(root, runs);
+  const entry = {failedJobs: [], keyId: 'abcdef01', conclusion: 'success', commit: 'c', createdAt: '2026-01-01T00:00:00Z'};
+  // (every entry well formed: the read keeps them all, so only the prune decides)
+  assert.strictEqual(Object.keys(readCache('acme/widgets', root).runs).length, 2 * (KEEP_RUNS + 5));
+  // (a new run, an old one written now, and run 2 still listed)
+  assert.strictEqual(writeCache('acme/widgets', {[KEEP_RUNS + 6]: entry, 0: entry}, root, {listed: ['2', String(KEEP_RUNS + 6)]}), true);
+  const after = JSON.parse(fs.readFileSync(fileOf(root), 'utf8')).runs;
+  const runIds = [...new Set(Object.keys(after).map((k) => k.split('/')[0]))].map(Number).sort((a, b) => a - b);
+  const kept = [0, 2, ...Array.from({length: KEEP_RUNS}, (_, i) => i + 7)];
+  assert.deepStrictEqual(runIds, kept);
+  for (const i of kept.filter((i) => i >= 2 && i <= KEEP_RUNS + 5)) assert.ok(after[`${i}/${i * 10}`] != null, `run ${i}'s job was dropped`);
+  for (const i of [1, 3, 4, 5, 6]) assert.ok(after[i] == null && after[`${i}/${i * 10}`] == null, `run ${i} was kept`);
+  // (a run id is ranked by its number, never by its text: 10 is newer than 9)
+  assert.ok(after[KEEP_RUNS + 5] != null, 'the newest run, whose entries carry no readable time, was dropped');
+});
+
+test('the cache keeps as many runs as the largest window lists, which the schema bounds', () => {
+  const {MAX_WINDOW} = require('../lib/window');
+  assert.strictEqual(require('../lib/cache').KEEP_RUNS, MAX_WINDOW);
+  assert.strictEqual(require('../lib/chain').MAX_WINDOW, MAX_WINDOW);
+  const schema = require('../schema.json');
+  const windowField = JSON.stringify(schema).match(/"window":\{[^}]*"maximum":(\d+)/);
+  assert.ok(windowField != null, 'the schema\'s window field');
+  assert.strictEqual(Number(windowField[1]), MAX_WINDOW);
+});
