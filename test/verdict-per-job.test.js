@@ -602,9 +602,33 @@ test('a triaged success: a match in a run that failed stands, and with no other 
   const lint = () => [job('lint', FMT)];
   const matched = await go(world({runs: [run(3, 30, lint(), {conclusion: 'success'}), ok(2, 20), run(1, 10, lint())]}), {runId: '3'});
   assert.deepStrictEqual([byName(matched.output).lint.count, byName(matched.output).lint.runIds], [2, ['1', '3']]);
+  // (and never flaky on that success: when the triaged run is a success, another success says nothing of
+  // whether this job passed there, as one that fails in every success, a continue-on-error job's, doesn't)
+  assert.deepStrictEqual([byName(matched.output).lint.verdict, byName(matched.output).lint.notCompared], ['recurring', 1]);
   const alone = await go(world({runs: [run(3, 30, lint(), {conclusion: 'success'}), run(1, 10, [job('test', FAIL('t one'))])]}), {runId: '3'});
   assert.strictEqual(byName(alone.output).lint.verdict, 'new');
 });
+
+// (nor on another success the cache knows failed before a re-run: for a triaged success, its passing
+// on that re-run says nothing of this job either; under another key, or lost, it is not compared)
+for (const [what, age] of [['failed another way before its re-run', () => {}], ['its list under another key', (c) => { c.runs['2'].keyId = 'deadbeef'; }],
+  ['its list lost', (c) => { c.runs['2'].lost = true; }]]) {
+  test(`a triaged success is never flaky on another success that ${what}`, async() => {
+    const dataRoot = tmp();
+    const lint = (id) => job('lint', FMT);
+    const other = job('lint', FAIL('t other'));
+    // (run 2 failed lint another way, and is cached so; then it passed on "Re-run jobs")
+    await go(world({runs: [run(3, 30, [lint()], {conclusion: 'success'}), run(2, 20, [other]), run(1, 10, [lint()])]}), {runId: '3'}, dataRoot);
+    const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
+    assert.ok(c.runs['2'] != null && Array.isArray(c.runs['2'].failedJobs), 'run 2\'s list is cached');
+    age(c);
+    fs.writeFileSync(cacheFile(dataRoot), JSON.stringify(c));
+    const {output} = await go(world({runs: [run(3, 30, [lint()], {conclusion: 'success'}), run(2, 20, [other], {conclusion: 'success'}), run(1, 10, [lint()])]}), {runId: '3'}, dataRoot);
+    const h = byName(output).lint;
+    assert.notStrictEqual(h.verdict, 'flaky', JSON.stringify(h));
+    assert.strictEqual(h.verdict, 'recurring');
+  });
+}
 
 test('a window of one run: there is no other run to compare with', async() => {
   const one = await go(world({runs: [target()]}), {runId: '2'});
