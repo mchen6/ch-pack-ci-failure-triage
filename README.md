@@ -279,6 +279,16 @@ A failure that happened before can still read as `new` in these cases:
 - **After the failing step is renamed.** The step's name is part of the
   signature, so the same failure under a renamed step reads as `new`.
 
+A verdict can also be steered or misread:
+
+- Any run in the window counts, whatever its branch, including one from a
+  fork's pull request. So a run that fails the same way can make a failure
+  read as `recurring`, and a run that passes on the same commit, or between
+  two failures on one branch, can make it read as `flaky`.
+- A passing run counts as a pass for every job of that name, even a job it
+  skipped, so a failure can read as `flaky` next to a run that never ran that
+  job.
+
 ### Text outside ASCII in assertion values
 
 In the values shown under a failed assertion, and in the assertion's own line,
