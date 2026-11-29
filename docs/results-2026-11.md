@@ -29,7 +29,7 @@ What each setup had:
 | **The `gh` CLI** | Only the shell (Bash), with the `gh` CLI signed in with the token. |
 | **Code Mode, with GitHub's MCP server and `gh`** | Claude Code's experimental Code Mode on, with GitHub's MCP server as above, the shell with `gh`, and Code Mode's REPL tool. |
 
-The pack's code and its parts' code are the same as measured. Since then, only their publish workflows, which aren't part of the packages, and their documentation have changed.
+0.7.7 is 0.7.6 with documentation changes only; its code is byte for byte the code measured. The pack's code and its parts' code are the same as measured. Since then, only their publish workflows, which aren't part of the packages, and their documentation have changed.
 
 One of the runtime's own dependencies moved after the measurement: cross-spawn, which the MCP SDK uses, went from 7.1.0 to 7.1.2, whose changes are fixes to how commands and batch files are handled on Windows.
 
