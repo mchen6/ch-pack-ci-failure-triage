@@ -107,7 +107,10 @@ three shapes). The triage result has exactly these fields:
     for the job of the same name. Only runs that did not pass are listed, so
     when the triaged run is itself a success, the window's other successes
     could not be compared. A run that passed on a re-run counts as not compared
-    too, unless what it failed before was read. A run that did not pass and whose
+    too, unless the pack can read the attempt before it (it lists that
+    attempt's jobs, within max_logs): when that attempt didn't fail the same
+    job, the run is compared; when it did, the run stays not compared unless
+    an earlier call read that job's log. A run that did not pass and whose
     workflow can't be told counts as not compared, so it never makes a failure new.
 - **`errors`:** at most 40 error lines of the triaged job, the failing step's
   first. The expected and actual values it finds for a failed assertion follow
