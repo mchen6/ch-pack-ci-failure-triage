@@ -130,6 +130,56 @@ test('the budget is shared: each failed job gets its turn at the history', async
   assert.strictEqual(output.coverage.capHit, true);
 });
 
+// The run's own jobs take turns at their half of the budget: one whose log
+// was signed before goes after one never signed. After an algorithm change a
+// signature from before is no longer one (it is read again), so it waits no
+// longer than a job never signed: every job still gets its turn.
+test('after an algorithm change each of the run\'s jobs still gets its turn at the budget', async () => {
+  const three = () => [job('a', FAIL('t a')), job('b', FAIL('t b')), job('c', FAIL('t c'))];
+  const jobs = three();
+  const runs = () => [run(9, 90, jobs)];
+  const dataRoot = tmp();
+  // (2 logs for the run's own jobs: its first job, and one more a call)
+  await go(world({runs: runs()}), {runId: '9', maxLogs: 4}, dataRoot);
+  await go(world({runs: runs()}), {runId: '9', maxLogs: 4}, dataRoot);
+  const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
+  const mine = Object.keys(c.runs).filter((k) => k.startsWith('9/'));
+  assert.strictEqual(mine.length, 3, 'each job signed once');
+  for (const k of mine) c.runs[k].algorithm = 'fs0';
+  fs.writeFileSync(cacheFile(dataRoot), JSON.stringify(c));
+  const fetched = [];
+  for (let call = 0; call < 2; call++) {
+    const gh = world({runs: runs()});
+    await go(gh, {runId: '9', maxLogs: 4}, dataRoot);
+    fetched.push(...gh.seen.filter((x) => x.tool === 'get_job_logs').map((x) => String(x.args.job_id)));
+  }
+  assert.ok(fetched.includes(String(jobs[2].id)), `job c was never read again after the change (read: ${fetched.join(', ')})`);
+});
+
+// (and when the run's first job names no algorithm: its log had nothing to
+// sign, or has expired; the order then takes the probe's)
+for (const [what, first] of [['nothing to sign', () => NOTHING], ['expired', () => 'expired']]) {
+  test(`after an algorithm change each job still gets its turn, the first job's log ${what}`, async () => {
+    const jobs = [job('a', FAIL('t a')), job('b', FAIL('t b')), job('c', FAIL('t c'))];
+    const runs = () => [run(9, 90, jobs)];
+    const dataRoot = tmp();
+    await go(world({runs: runs()}), {runId: '9', maxLogs: 4}, dataRoot);
+    await go(world({runs: runs()}), {runId: '9', maxLogs: 4}, dataRoot);
+    const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
+    for (const k of Object.keys(c.runs).filter((k) => k.startsWith('9/'))) c.runs[k].algorithm = 'fs0';
+    fs.writeFileSync(cacheFile(dataRoot), JSON.stringify(c));
+    // (from here the first job's log names no algorithm)
+    jobs[0].log = first();
+    const fetched = [];
+    for (let call = 0; call < 2; call++) {
+      const gh = world({runs: runs()});
+      await go(gh, {runId: '9', maxLogs: 4}, dataRoot);
+      fetched.push(...gh.seen.filter((x) => x.tool === 'get_job_logs').map((x) => String(x.args.job_id)));
+    }
+    assert.ok(fetched.includes(String(jobs[2].id)), `job c was never read again after the change (read: ${fetched.join(', ')})`);
+  });
+}
+
 test('many failed jobs do not spend the history\'s half of the budget', async () => {
   const many = (suffix) => Array.from({length: 12}, (_, i) => job(`leg ${i}`, FAIL(`t ${i} ${suffix}`)));
   const gh = world({runs: [run(2, 20, many('x')), run(1, 10, many('x'))]});
