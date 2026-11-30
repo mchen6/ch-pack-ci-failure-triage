@@ -1130,3 +1130,20 @@ test('a refused log leaves nothing in the cache, and none of its error in the an
   const next = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false}, makeCtx(gh()), {dataRoot});
   assert.deepStrictEqual([byName(next).test.verdict, byName(next).test.notCompared], ['new', 0], 'read when it can be');
 });
+
+// (the chain hands the runs it listed to the cache's write: they are kept however many newer runs the cache holds)
+test('a write keeps the runs this call listed, even past the cache\'s newest runs', async() => {
+  const runs = () => [run(3, 30, [job('test', FAIL('t one'))]), run(2, 20, [job('test', FAIL('t one'))]), ok(1, 10)];
+  const root = tmp();
+  await go(world({runs: runs()}), {runId: '3'}, root);
+  const {KEEP_RUNS} = require('../lib/cache');
+  const c = JSON.parse(fs.readFileSync(cacheFile(root), 'utf8'));
+  const sample = c.runs['2'];
+  assert.ok(sample != null, 'run 2 is cached');
+  for (let k = 0; k < KEEP_RUNS + 10; k++) c.runs[String(5000 + k)] = {...sample};
+  fs.writeFileSync(cacheFile(root), JSON.stringify(c));
+  await go(world({runs: runs()}), {runId: '3'}, root);
+  const after = JSON.parse(fs.readFileSync(cacheFile(root), 'utf8')).runs;
+  for (const id of ['2', '3']) assert.ok(after[id] != null, `listed run ${id} was pruned`);
+  assert.ok(Object.keys(after).filter((k) => /^\d+$/.test(k)).length <= KEEP_RUNS + 3, 'the rest pruned to the newest');
+});

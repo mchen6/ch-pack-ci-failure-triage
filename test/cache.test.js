@@ -219,8 +219,7 @@ test('the cache keeps as many runs as the largest window lists, which the schema
   const {MAX_WINDOW} = require('../lib/window');
   assert.strictEqual(require('../lib/cache').KEEP_RUNS, MAX_WINDOW);
   assert.strictEqual(require('../lib/chain').MAX_WINDOW, MAX_WINDOW);
+  // (the input's window field, by its path)
   const schema = require('../schema.json');
-  const windowField = JSON.stringify(schema).match(/"window":\{[^}]*"maximum":(\d+)/);
-  assert.ok(windowField != null, 'the schema\'s window field');
-  assert.strictEqual(Number(windowField[1]), MAX_WINDOW);
+  assert.strictEqual(schema.triageService.ci_failure_triage.input.properties.window.maximum, MAX_WINDOW);
 });
