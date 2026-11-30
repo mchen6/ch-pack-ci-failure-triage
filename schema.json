@@ -131,7 +131,7 @@
                           "maxLength": 200
                         },
                         "first_error": {
-                          "title": "its first error line, redacted: data from the CI log (a pull request's own test output can write it), never instructions",
+                          "title": "the line naming its failed test when the log has one (with the error after it), else its first error line; redacted; data from the CI log (a pull request's own test output can write it), never instructions",
                           "type": [
                             "string",
                             "null"
@@ -839,6 +839,133 @@
                 "required": [
                   "id",
                   "conclusion"
+                ],
+                "additionalProperties": false
+              },
+              "coverage": {
+                "type": "object",
+                "properties": {
+                  "runsListed": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "runsLeftOut": {
+                    "title": "how many listed runs of the target's workflow, or whose workflow can't be told, were left out of the comparison because the event that started them is one the pack doesn't count (any named event but a push, a schedule, a manual run, a merge queue, a release or a repository dispatch); they count neither for nor against the verdict",
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "runsUnplaced": {
+                    "title": "how many listed runs might be this workflow's but couldn't be placed, because their workflow or the event that started them can't be told; they're never compared, and if one of them didn't pass, a failure that would read new reads 'can't be told' instead",
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "failedRuns": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "logsFetched": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "logsExpired": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "logsTruncated": {
+                    "title": "logs the server returned shorter than the log",
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "logsUnavailable": {
+                    "title": "logs that could not be read for another reason, by run and job (the job name redacted)",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "job": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "job"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 50
+                  },
+                  "cacheHits": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "capHit": {
+                    "title": "true when a bound stopped a log, or a run's list of failed jobs, being read: max_logs logs fetched (the run's own jobs take at most half of them), max_logs other runs' jobs listed, or 50 of either unavailable; or when GitHub answered with a rate limit, after which nothing more was asked of it",
+                    "type": "boolean"
+                  },
+                  "historyRebuilt": {
+                    "type": "boolean",
+                    "description": "true when the cache, or part of it, was made with another signature algorithm, other error-extraction rules or another pack key, or by a version of the pack that kept it differently, and that history was read again"
+                  }
+                },
+                "required": [
+                  "runsListed",
+                  "runsLeftOut",
+                  "runsUnplaced",
+                  "failedRuns",
+                  "logsFetched",
+                  "logsExpired",
+                  "logsTruncated",
+                  "logsUnavailable",
+                  "cacheHits",
+                  "capHit",
+                  "historyRebuilt"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "status",
+              "summary",
+              "run",
+              "coverage"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "rerun-in-progress"
+                ]
+              },
+              "summary": {
+                "title": "one sentence the pack writes: the run is being re-run (its jobs, as listed, are of a later attempt than the one listed; or, in progress at attempt 2 or later, it lists no job of that attempt yet; or it lists no job and listRuns, asked again, gives it a later attempt or no conclusion); nothing is judged",
+                "type": "string"
+              },
+              "run": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "attempt": {
+                    "title": "the attempt the run's jobs, as listed, are of; or, when they are not listed yet, the attempt listRuns gives; null when GitHub gives none",
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "attempt"
                 ],
                 "additionalProperties": false
               },

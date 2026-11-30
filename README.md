@@ -38,8 +38,9 @@ recorded GitHub stand-in.
 
 One tool, `ci_failure_triage`. Chain kind: **carrying: the logs cross the
 runtime, not the model.** One call does the GitHub reading the model would
-otherwise do itself (the recent runs, their failed jobs and their logs, within
-the default limits, and fewer once the pack's cache knows the window's runs),
+otherwise do itself (the recent runs, their failed jobs and their logs, within the default
+limits, with one more listing of the runs when a finished run lists no job,
+and fewer once the pack's cache knows the window's runs),
 reads logs that can run to thousands of lines, and lets only the few lines that
 explain the failure reach the model.
 
@@ -69,7 +70,7 @@ explain the failure reach the model.
   many runs, a failure can leave that window within hours.
 
 **What it returns** (declared in `schema.json` as a closed object of one of
-three shapes). The triage result has exactly these fields:
+four shapes). The triage result has exactly these fields:
 - **`summary`:** the pack's own words, a fixed sentence that the fields are
   data, then the receipt sentence when the runtime has `ctx.usage()` (below); at
   most 821 characters.
@@ -77,7 +78,9 @@ three shapes). The triage result has exactly these fields:
 - **`failed_jobs`:** every failed job of the run (at most 50 listed), each
   `{job, step, first_error, history}`, and `values`, `values_omitted` or
   `values_same_as` when it has them; the pack cannot tell which of them gate
-  the run. `first_error` is the failing step's first error line, or `null`
+  the run. `first_error` is the line naming the job's failed test when the log has
+  one (joined to the error just after it by ` -- ` when the name carries no
+  message of its own); otherwise the failing step's first error line; `null`
   when its log was not read.
   - `history` is that job's own verdict, against the job of the same name in
     the window's other runs that did not pass: `{verdict, count, runIds,
@@ -175,10 +178,17 @@ three shapes). The triage result has exactly these fields:
 
 When no run in the window failed, the answer has exactly `{status:
 'no-failed-run', summary, lastSuccess, coverage}`. `lastSuccess` is `{id,
-url, branch, commit, workflow, createdAt}`, or `null`. When a `run_id`
-names a run that did not fail, it has exactly `{status: 'run-not-failed',
+url, branch, commit, workflow, createdAt}`, or `null`. When a `run_id` names a run that did not fail, or the latest failed run
+listed is found, asked again, to have finished otherwise, it has exactly `{status: 'run-not-failed',
 summary, run, coverage}`, with `run` as `{id, conclusion}` (`conclusion` is
-`null` while the run is in progress).
+`null` while the run is in progress). When the triaged run is re-run while the pack reads it,
+the answer has exactly `{status: 'rerun-in-progress', summary, run,
+coverage}`, with `run` as `{id, attempt}`, and nothing is judged. That is one of three cases: its jobs, as listed, are of a later attempt than
+the one listed (`attempt` the one its jobs are of); or the run, still in
+progress at attempt 2 or later, lists no job of that attempt yet (`attempt`
+the one listed); or it lists no job and listRuns, asked again, gives it a
+later attempt or no conclusion (`attempt` the one listRuns gives, or `null`
+when GitHub gives none).
 
 The runtime adds the receipt in the result's `_meta` and as a second text
 block: `_meta['countinghouse/receipt']` is `{calls, bytesIn, bytesOut,
