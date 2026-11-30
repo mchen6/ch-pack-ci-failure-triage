@@ -188,3 +188,20 @@ test('the pointer goes first where only it would not fit: the full words are kep
     assert.ok(found.length <= 520, found);
   }
 });
+
+test('near the budget the pointer goes before the window\'s left-out clause does', () => {
+  const POINTER = '; its evidence is in failed_jobs[0].history.evidence';
+  const h = {verdict: 'flaky', count: 2, runIds: ['1', '9'], firstSeen: {runId: '1', commit: S, createdAt: at(1)}, lastSeen: {runId: '9', commit: S, createdAt: at(9)}, why: null,
+    evidence: {rule: 'same-commit-passed', commit: S, passed: [{runId: '2', createdAt: at(2)}]}};
+  let found = null;
+  for (const e of [0, 7, 5000]) for (const t of [0, 7, 5000]) for (const u of [0, 3, 50]) for (const cap of [false, true]) for (const rebuilt of [false, true]) {
+    const c = {logsExpired: e, logsTruncated: t, logsUnavailable: Array.from({length: u}, () => ({})), capHit: cap, historyRebuilt: rebuilt, runsLeftOut: 12};
+    const s = summaries.flaky('s', h, 100, c, () => 1);
+    // (where both can't fit: the clause kept, the pointer gone)
+    if (s.includes('were left out') && !s.includes(POINTER)) { found = s; break; }
+    // (and never the pointer kept at the clause's cost)
+    assert.ok(!(s.includes(POINTER) && !s.includes('were left out') && s.length + 120 < 520), s);
+  }
+  assert.ok(found != null, 'a case where only one of them fits');
+  assert.ok(found.length <= 520, found);
+});

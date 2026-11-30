@@ -183,8 +183,9 @@ test('the attempt before listed in the cache with its job\'s log never read: the
 });
 
 // (a listing whose jobs show another attempt than listRuns said -- a re-run begun between the two calls -- reads no
-// attempt before from listRuns' number: a stale listing, not compared -- the Fable review, 3)
-test('listRuns says attempt 2, the jobs listing shows attempt 3: no attempt read, not compared', async () => {
+// attempt before from listRuns' number -- the Fable review, 3; the triaged run so re-run answers rerun-in-progress,
+// nothing judged, as the attempt race's rule has it)
+test('listRuns says attempt 2, the jobs listing shows attempt 3: no attempt read, rerun-in-progress', async () => {
   const at3 = {...picked, attempt: 3, earlier: [...failedAt1(SAME), {attempt: 2, jobs: [{id: 82, name: JOB, step: STEP, log: runnerLog(STEP, SAME)}]}]};
   const gh = world({runs: [at3, ...others]});
   const ctx = makeCtx(gh);
@@ -196,7 +197,7 @@ test('listRuns says attempt 2, the jobs listing shows attempt 3: no attempt read
   };
   const out = await triage({repo: 'acme/widgets', runId: '9', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: root()});
   assert.ok(!allListings(gh).some((s) => s.args.resource_id === '9'), 'no attempt of run 9 read');
-  assert.strictEqual(h(out).verdict, 'unknown');
+  assert.deepStrictEqual([out.status, out.run], ['rerun-in-progress', {id: '9', attempt: 3}]);
 });
 
 // (an attempt before whose jobs can't tell it -- two jobs of the triaged name at attempt 1, one re-run at 2 --

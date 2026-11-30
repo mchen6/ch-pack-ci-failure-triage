@@ -41,9 +41,11 @@ test('the latest failed run is triaged end to end, from the recorded server', as
   // (the recorded logs hold no error line, below: nothing to sign, so nothing to compare)
   assert.deepStrictEqual([output.failed_jobs[0].history.verdict, output.failed_jobs[0].history.why, output.failed_jobs[0].history.count], ['unknown', 'history_not_compared', 0]);
   // the recorded run failed in three jobs: all listed, all read (0.3.0)
-  assert.match(output.summary, /^3 jobs failed; the pack cannot tell which ones gate the run\. Compared by job name over the last 39 runs: 3 could not be told;/);
+  // (of the workflow's 39 listed runs, the 12 pushes count beside the triaged
+  // pull request's own; its 26 other pull-request runs are left out by event)
+  assert.match(output.summary, /^3 jobs failed; the pack cannot tell which ones gate the run\. Compared by job name over the last 13 counted runs: 3 could not be told;/);
   assert.strictEqual(output.failed_jobs.length, 3);
-  assert.deepStrictEqual(output.coverage, {runsListed: 39, failedRuns: 1, logsFetched: 3, logsExpired: 0, logsTruncated: 0, logsUnavailable: [], cacheHits: 0, capHit: false, historyRebuilt: false});
+  assert.deepStrictEqual(output.coverage, {runsListed: 13, runsLeftOut: 26, runsUnplaced: 0, failedRuns: 1, logsFetched: 3, logsExpired: 0, logsTruncated: 0, logsUnavailable: [], cacheHits: 0, capHit: false, historyRebuilt: false});
   // The recorded logs are synthetic (no raw line is kept), so they hold no error line;
   // the world below triages real-looking failures.
   assert.deepStrictEqual(output.errors, []);
@@ -321,7 +323,7 @@ test('the history window is the runs considered, not the runs listed', async () 
   const runs = [run(9, 'failure', 9, {jobs: [job(90, FAIL(1))]}), run(8, 'success', 8, {workflow: 'pages build and deployment'}), run(7, 'failure', 7, {jobs: [job(70, FAIL(2))]})];
   const {output} = await go(world({runs}), {});
   assert.strictEqual(output.history.window, 2);
-  assert.match(output.summary, /in the last 2 runs/);
+  assert.match(output.summary, /in the last 2 counted runs/);
 });
 
 test('a run that timed out, or failed to start, is a failed run', async () => {
@@ -369,7 +371,7 @@ test('each cached run records the algorithm that signed it; the same algorithm k
   assert.strictEqual(first.output.coverage.historyRebuilt, false, 'a first call rebuilds nothing');
   assert.strictEqual(signCalls(first.ctx), 3, 'no probe: the target\'s own sign output names the algorithm');
   const cache = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
-  assert.deepStrictEqual(jobEntries(cache).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules5+names2.${require('../lib/cache').keyId(first.dataRoot)}`));
+  assert.deepStrictEqual(jobEntries(cache).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules6+names2.${require('../lib/cache').keyId(first.dataRoot)}`));
   const again = world({runs: THREE()});
   const second = await go(again, {}, first.dataRoot);
   assert.strictEqual(again.logsFetched(), 1, 'only the latest failed run, for its error lines');
@@ -394,7 +396,7 @@ for (const [why, set] of [['another algorithm', (r) => { r.algorithm = 'fs0+rule
     assert.match(second.output.summary, /; history rebuilt \(the cached history was out of date\)/);
     const rewritten = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
     assert.ok(!JSON.stringify(rewritten).includes('5'.repeat(64)), 'every one rewritten with the current algorithm');
-    assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules5+names2.${require('../lib/cache').keyId(first.dataRoot)}`));
+    assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules6+names2.${require('../lib/cache').keyId(first.dataRoot)}`));
   });
 }
 
@@ -977,16 +979,19 @@ test('a cached failure that passed on re-run is still counted: the next failure 
   assert.strictEqual(output.history.verdict, 'flaky', output.summary);
 });
 
-// A12: a failed run with no jobs is cached: not listed again on every call
-for (const attempt of [undefined, 1]) test(`a failed run with no jobs is listed once, then cached (${attempt === undefined ? 'no attempt number' : 'attempt 1'})`, async () => {
+// A12: a failed run with no jobs is cached: not listed again on every call,
+// while its attempt is confirmed the same. With no attempt number to confirm
+// it (GitHub gives one on every run), it is listed again: a no-jobs record is
+// never evidence of an attempt, and one unconfirmed could be a re-run queued.
+for (const attempt of [null, 1]) test(`a failed run with no jobs is listed once, then cached on a confirmed attempt (${attempt === null ? 'no attempt number: listed again' : 'attempt 1'})`, async () => {
   const dataRoot = tmp();
   const runs = [run(9, 'failure', 9, {attempt, jobs: [job(90, FAIL(1))]}), run(8, 'failure', 8, {attempt, jobs: []})];
   await go(world({runs}), {}, dataRoot);
   const again = world({runs});
   const {output} = await go(again, {}, dataRoot);
   const listed = again.seen.filter((s) => s.tool === 'actions_list' && s.args.method === 'list_workflow_jobs').map((s) => s.args.resource_id);
-  assert.deepStrictEqual(listed, ['9']);
-  assert.strictEqual(output.coverage.cacheHits, 1);
+  assert.deepStrictEqual(listed.sort(), attempt === null ? ['8', '9'] : ['9']);
+  assert.strictEqual(output.coverage.cacheHits, attempt === null ? 0 : 1);
 });
 test('a run cached with its attempt number is kept when a later list gives none, and read again when it gives another', async () => {
   const dataRoot = tmp();
@@ -998,13 +1003,15 @@ test('a run cached with its attempt number is kept when a later list gives none,
   };
   await listed(1);
   assert.deepStrictEqual(await listed(1), ['9']);
-  assert.deepStrictEqual(await listed(undefined), ['9']);
-  // (and its number with it: it is still the one it was)
+  // (a later list with no attempt number: run 8's no-jobs record can't be confirmed, so it is listed again)
+  assert.deepStrictEqual((await listed(null)).sort(), ['8', '9']);
+  // (that listing's record has no number to confirm, so the next list with one reads run 8 once more, then keeps it)
+  assert.deepStrictEqual((await listed(1)).sort(), ['8', '9']);
   assert.deepStrictEqual(await listed(1), ['9']);
   assert.deepStrictEqual((await listed(2)).sort(), ['7', '8', '9']);
   // a cache from before lists had attempt numbers, then a list that has them: read again once, then kept
   const older = tmp();
-  await listed(undefined, older);
+  await listed(null, older);
   assert.deepStrictEqual((await listed(1, older)).sort(), ['7', '8', '9']);
   assert.deepStrictEqual(await listed(1, older), ['9']);
 });
