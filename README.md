@@ -136,7 +136,7 @@ three shapes). The triage result has exactly these fields:
 - **`owner_hint`:** `{logins, why}`, at most three GitHub logins with one
   reason each, or `null`; or no logins and one reason, when the runtime refused
   reading a commit's author.
-- **`coverage`:** `{runsListed, failedRuns, logsFetched, logsExpired,
+- **`coverage`:** `{runsListed, runsLeftOut, failedRuns, logsFetched, logsExpired,
   logsTruncated, logsUnavailable, cacheHits, capHit, historyRebuilt}`.
   - `logsUnavailable` is a list of `{runId, job}`.
   - `capHit` says the history was not read in full: max_logs was reached, 50
@@ -286,10 +286,12 @@ A failure that happened before can still read as `new` in these cases:
 
 A verdict can also be steered or misread:
 
-- Any run in the window counts, whatever its branch, including one from a
-  fork's pull request. So a run that fails the same way can make a failure
-  read as `recurring`, and a run that passes on the same commit, or between
-  two failures on one branch, can make it read as `flaky`.
+- Only runs started from the repository itself count toward new, recurring
+  or flaky: pushes, schedules, manual runs, merge queues, releases and
+  repository dispatches. Pull-request runs are left out, the repository's own
+  included, because GitHub's list of runs doesn't say whether a pull request
+  came from a fork; the answer's coverage counts them. So a failure seen so far
+  only in pull requests reads new until it fails the same way on a push.
 - A passing run counts as a pass for every job of that name, even a job it
   skipped, so a failure can read as `flaky` next to a run that never ran that
   job.

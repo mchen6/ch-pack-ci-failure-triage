@@ -37,7 +37,7 @@ function runnerLog(step, lines, exitCode = 1) {
 
 const sha = (n) => n.toString(16).padStart(40, '0');
 
-// runs: [{id, conclusion, workflow?, workflowId? (a number), attempt?, branch?, at, sha?, jobs?: [{id, name, step, log: string | 'expired' | 'unavailable', truncate?}]}]
+// runs: [{id, conclusion, workflow?, workflowId? (a number), attempt?, branch?, event? (default push; null: none), at, sha?, jobs?: [{id, name, step, log: string | 'expired' | 'unavailable', truncate?}]}]
 // commits: {sha: login | null}
 function world({runs, commits = {}}) {
   const template = recorded('list_workflow_runs');
@@ -55,6 +55,7 @@ function world({runs, commits = {}}) {
     seen.push({tool, args});
     if (tool === 'actions_list' && args.method === 'list_workflow_runs') {
       const list = runs.slice(0, args.perPage).map((r) => ({...base, id: r.id, name: r.workflow || 'CI', workflow_id: workflowId(r), ...(r.attempt === undefined ? {} : {run_attempt: r.attempt}), conclusion: r.conclusion, status: r.conclusion == null ? 'in_progress' : 'completed',
+        ...(r.event === null ? {event: undefined} : {event: r.event === undefined ? 'push' : r.event}),
         head_branch: r.branch === undefined ? 'main' : r.branch, head_sha: r.sha || sha(r.id), created_at: r.at, html_url: `https://github.com/acme/widgets/actions/runs/${r.id}`}));
       return text({total_count: runs.length, workflow_runs: list});
     }
