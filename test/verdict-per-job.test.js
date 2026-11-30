@@ -218,6 +218,8 @@ test('a run re-run since it was cached (a new attempt) is listed again', async (
     ctx.call = async(a, i) => {
       const o = await call(a, i);
       if (/githubService\.listRuns$/.test(a)) for (const r of o.output.runs) r.attempt = attempts[r.runId] || 1;
+      // (and its jobs at that attempt, as failedJobs says it when any job is listed)
+      if (/githubService\.failedJobs$/.test(a) && o.output.attempt !== undefined) o.output.attempt = attempts[i.runId] || 1;
       return o;
     };
     return ctx;
@@ -340,6 +342,8 @@ const attempted = async(gh, attempts, dataRoot, input = {}) => {
   ctx.call = async(a, i) => {
     const o = await call(a, i);
     if (/githubService\.listRuns$/.test(a)) for (const r of o.output.runs) r.attempt = attempts[r.runId] || 1;
+    // (and its jobs at that attempt, as failedJobs says it when any job is listed)
+    if (/githubService\.failedJobs$/.test(a) && o.output.attempt !== undefined) o.output.attempt = attempts[i.runId] || 1;
     return o;
   };
   const output = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false, ...input}, ctx, {dataRoot});

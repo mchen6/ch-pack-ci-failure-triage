@@ -60,7 +60,8 @@ function world({runs, commits = {}}) {
     }
     if (tool === 'actions_list' && args.method === 'list_workflow_jobs') {
       const run = runs.find((r) => String(r.id) === args.resource_id);
-      const jobs = (run.jobs || []).map((j) => ({...jobTemplate, id: j.id, run_id: run.id, name: j.name, conclusion: 'failure',
+      // (each job at the run's attempt, when the run has one, as GitHub lists a run's latest attempt)
+      const jobs = (run.jobs || []).map((j) => ({...jobTemplate, id: j.id, run_id: run.id, ...(run.attempt === undefined ? {} : {run_attempt: run.attempt}), name: j.name, conclusion: 'failure',
         steps: [{name: 'Set up job', status: 'completed', conclusion: 'success', number: 1}, {name: j.step, status: 'completed', conclusion: 'failure', number: 2}]}));
       return text({jobs: {total_count: jobs.length, jobs}});
     }
