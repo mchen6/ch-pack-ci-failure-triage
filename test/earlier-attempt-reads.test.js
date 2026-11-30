@@ -35,7 +35,7 @@ test('mkdocs-material\'s shape: the re-run success\'s attempt 1 passed the job, 
 });
 
 // The triaged run's own attempt before, on a cold cache: read (one listing of the pool, and the log of a job of a triaged
-// name failed there, one of the logs bound), so the answer stands on evidence -- recurring when it failed the same way, new
+// name failed there, one of the logs bound), so the answer stands on evidence -- new with earlierAttempt when it failed the same way, new
 // when it failed another way or not at all, unknown when it can't be read. 42374562054 itself: attempt 2, whose attempt 1
 // failed the same job with other lines ("No artifacts named ... were found").
 const SAME = ['Error: Multiple artifacts named "github-pages" were unexpectedly found for this workflow run. Artifact count is 2.'];
@@ -53,9 +53,9 @@ test('the picked run at attempt 2, as 42374562054 was: attempt 1 failed the job 
   assert.ok(gh.seen.some((s) => s.tool === 'get_job_logs' && s.args.job_id === 81), 'attempt 1\'s log read');
 });
 
-test('attempt 1 failed the job the same way: recurring, earlierAttempt; attempt 1 passed it: new', async () => {
+test('attempt 1 failed the job the same way: new, with earlierAttempt (the verdict counts runs); attempt 1 passed it: new', async () => {
   const same = await ask(world({runs: [pickedAt2(failedAt1(SAME)), ...others]}), root());
-  assert.deepStrictEqual([h(same).verdict, h(same).earlierAttempt], ['recurring', true]);
+  assert.deepStrictEqual([h(same).verdict, h(same).earlierAttempt], ['new', true]);
   const passed = await ask(world({runs: [pickedAt2([{attempt: 1, passed: [JOB]}]), ...others]}), root());
   assert.deepStrictEqual([h(passed).verdict, h(passed).notCompared], ['new', 0]);
 });
@@ -75,7 +75,7 @@ test('what attempt 1 showed is kept: the next call lists and reads nothing of it
   await ask(world({runs}), dataRoot);
   const gh = world({runs});
   const again = await ask(gh, dataRoot);
-  assert.deepStrictEqual([h(again).verdict, h(again).earlierAttempt, allListings(gh).length], ['recurring', true, 0]);
+  assert.deepStrictEqual([h(again).verdict, h(again).earlierAttempt, allListings(gh).length], ['new', true, 0]);
   assert.ok(!gh.seen.some((s) => s.tool === 'get_job_logs' && s.args.job_id === 81));
 });
 
@@ -122,4 +122,23 @@ test('a record of an attempt that failed nothing keeps its attempt beside an old
   const gh = world({runs: [picked, later, pass(4, '2026-11-04T10:00:00Z')]});
   const again = await ask(gh, dataRoot);
   assert.deepStrictEqual([h(again).verdict, allListings(gh).length], ['new', 0]);
+});
+
+// The Reviewer and C's #52 rework (cache.js unseenBefore, `gap`): each case answers the same on a second identical call,
+// and an attempt before the one read stays unvouched (a read of attempt 2 is no view of attempt 1): unknown.
+test('each case, twice: same way new+earlierAttempt; another way new; passed new; unreadable unknown; a re-run at attempt 3 unknown', async () => {
+  const twice = async (runs, want, what) => {
+    const dataRoot = root();
+    for (let call = 1; call <= 2; call++) {
+      const out = h(await ask(world({runs}), dataRoot));
+      assert.deepStrictEqual([out.verdict, out.earlierAttempt], want, `${what}, call ${call}: ${JSON.stringify(out)}`);
+    }
+  };
+  await twice([pickedAt2(failedAt1(SAME)), ...others], ['new', true], 'the same way');
+  await twice([pickedAt2(failedAt1(OTHER)), ...others], ['new', undefined], 'another way');
+  await twice([pickedAt2([{attempt: 1, passed: [JOB]}]), ...others], ['new', undefined], 'passed');
+  await twice([pickedAt2([]), ...others], ['unknown', undefined], 'unreadable');
+  // (triaged at attempt 3: attempt 2 read, attempt 1 never seen)
+  const at3 = {...picked, attempt: 3, earlier: [{attempt: 1, jobs: failedAt1(OTHER)[0].jobs}, {attempt: 2, passed: [JOB]}]};
+  await twice([at3, ...others], ['unknown', undefined], 'attempt 3');
 });
