@@ -74,10 +74,10 @@ test('the one-job forms: the short one where the full one won\'t fit, and a bran
   assert.ok(s.includes(`; flaky: a run on the commit it failed on (c0ffee0) passed (run ${long});`), s);
   const quiet = {logsExpired: 0, logsTruncated: 0, logsUnavailable: [], capHit: false, historyRebuilt: false};
   const alt = (branch) => ({...h, evidence: {rule: 'alternated', branch, times: 3}});
-  assert.ok(summaries.flaky('s', alt(null), 10, quiet, undefined, 'none').includes('; flaky: runs failing this way and passing runs alternated 3 times (GitHub named no branch for them).'));
-  assert.ok(summaries.flaky('s', alt(null), 10, quiet, undefined, 'withheld').includes('; flaky: on one branch runs failing this way and passing runs alternated 3 times.'));
+  assert.ok(summaries.flaky('s', alt(null), 10, quiet, undefined, 'none').includes('; flaky: runs failing this way and passing runs alternated 3 times (GitHub named no branch for them); its evidence is in failed_jobs[0].history.evidence.'));
+  assert.ok(summaries.flaky('s', alt(null), 10, quiet, undefined, 'withheld').includes('; flaky: on one branch runs failing this way and passing runs alternated 3 times; its evidence is in failed_jobs[0].history.evidence.'));
   // (a name redaction replaced whole names nothing)
-  assert.ok(summaries.flaky('s', alt('<email>'), 10, quiet).includes('; flaky: on one branch runs failing this way and passing runs alternated 3 times.'));
+  assert.ok(summaries.flaky('s', alt('<email>'), 10, quiet).includes('; flaky: on one branch runs failing this way and passing runs alternated 3 times; its evidence is in failed_jobs[0].history.evidence.'));
   assert.ok(summaries.flaky('s', alt('feature/x'), 10, quiet).includes('; flaky: on one branch (named in its evidence) runs failing'));
   // (a date only at a first attempt known as one, and of a date's shape)
   const at1 = () => 1;
@@ -153,4 +153,17 @@ test('a pass ch-step-dedupe gives as the triaged run itself is left out of its e
   const output = await triage({repo: 'acme/widgets', runId: '3', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: tmp()});
   assert.ok(validOutput(output), JSON.stringify(validOutput.errors));
   assert.deepStrictEqual(output.failed_jobs[0].history.evidence.passed.map((p) => p.runId), ['2']);
+});
+
+test('one flaky job: the full form says where its evidence is; the short form does not', async() => {
+  const output = await go(world({runs: [run(3, 30, [job('lint', FMT)], {sha: S, attempt: 1}), ok(2, 20, {sha: S, attempt: 1})]}), {runId: '3'});
+  assert.ok(output.summary.includes('so the same code both passed and failed this way; its evidence is in failed_jobs[0].history.evidence'), output.summary);
+  const fx = {branch: 'feature/x'};
+  const alt = await go(world({runs: [run(5, 50, [job('lint', FMT)], fx), ok(4, 40, fx), run(3, 30, [job('lint', FMT)], fx), ok(2, 20, fx), run(1, 10, [job('lint', FMT)], fx)]}), {runId: '5'});
+  assert.ok(alt.summary.includes('alternated 4 times; its evidence is in failed_jobs[0].history.evidence'), alt.summary);
+  const big = {logsExpired: 5000, logsTruncated: 5000, logsUnavailable: Array.from({length: 50}, () => ({})), capHit: true, historyRebuilt: true};
+  const h = {verdict: 'flaky', count: 2, runIds: ['1', '9'], firstSeen: {runId: '1', commit: S, createdAt: at(1)}, lastSeen: {runId: '9', commit: S, createdAt: at(9)}, why: null,
+    evidence: {rule: 'same-commit-passed', commit: S, passed: [{runId: '9'.repeat(11), createdAt: at(2)}]}};
+  const short = summaries.flaky('s', h, 100, big, () => 1);
+  assert.ok(short.length <= 520 && !short.includes('its evidence is in'), short);
 });

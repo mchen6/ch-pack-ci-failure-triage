@@ -95,8 +95,9 @@ three shapes). The triage result has exactly these fields:
     screened, or null, where runs failing this way and passing runs
     alternated). The summary says it: for one flaky job, "a run on the commit
     it failed on (<short>) passed (run X, <date>), so the same code both passed
-    and failed this way", the date said only for a run that passed at its first
-    attempt, or that runs alternated on one branch, never naming it ("GitHub
+    and failed this way; its evidence is in failed_jobs[0].history.evidence"
+    (the pointer left out of the short form), the date said only for a run that
+    passed at its first attempt, or that runs alternated on one branch, never naming it ("GitHub
     named no branch for them" when it gave none); for several, "N flaky (a run on the same commit,
     <short>, passed: run X)" when they all name the same run, "(for each, a
     run on the commit it failed on passed; see each job's evidence)" when they
