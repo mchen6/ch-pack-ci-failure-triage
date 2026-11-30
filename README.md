@@ -178,15 +178,17 @@ four shapes). The triage result has exactly these fields:
 
 When no run in the window failed, the answer has exactly `{status:
 'no-failed-run', summary, lastSuccess, coverage}`. `lastSuccess` is `{id,
-url, branch, commit, workflow, createdAt}`, or `null`. When a `run_id`
-names a run that did not fail, it has exactly `{status: 'run-not-failed',
+url, branch, commit, workflow, createdAt}`, or `null`. When a `run_id` names a run that did not fail, or the latest failed run
+listed is found, asked again, to have finished otherwise, it has exactly `{status: 'run-not-failed',
 summary, run, coverage}`, with `run` as `{id, conclusion}` (`conclusion` is
 `null` while the run is in progress). When the triaged run is re-run while the pack reads it,
 the answer has exactly `{status: 'rerun-in-progress', summary, run,
-coverage}`, with `run` as `{id, attempt}`, and nothing is judged. That is either its jobs, as listed, are of a later attempt than the one listed
-(`attempt` the one its jobs are of), or it lists no job yet and listRuns,
-asked again, gives it a later attempt or no conclusion (`attempt` the one
-listRuns gives, or `null` when GitHub gives none).
+coverage}`, with `run` as `{id, attempt}`, and nothing is judged. That is one of three cases: its jobs, as listed, are of a later attempt than
+the one listed (`attempt` the one its jobs are of); or the run, still in
+progress at attempt 2 or later, lists no job of that attempt yet (`attempt`
+the one listed); or it lists no job and listRuns, asked again, gives it a
+later attempt or no conclusion (`attempt` the one listRuns gives, or `null`
+when GitHub gives none).
 
 The runtime adds the receipt in the result's `_meta` and as a second text
 block: `_meta['countinghouse/receipt']` is `{calls, bytesIn, bytesOut,

@@ -944,7 +944,7 @@
                 ]
               },
               "summary": {
-                "title": "one sentence the pack writes: the run is being re-run (its jobs, as listed, are of a later attempt than the one listed; or it lists no job yet and listRuns, asked again, gives it a later attempt or no conclusion); nothing is judged",
+                "title": "one sentence the pack writes: the run is being re-run (its jobs, as listed, are of a later attempt than the one listed; or, in progress at attempt 2 or later, it lists no job of that attempt yet; or it lists no job and listRuns, asked again, gives it a later attempt or no conclusion); nothing is judged",
                 "type": "string"
               },
               "run": {

@@ -1509,9 +1509,10 @@ test('the confirming listRuns: a run gone from it is aged out of the window, not
   const output = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot});
   assert.notStrictEqual(output.status, 'rerun-in-progress', output.summary);
   assert.ok(output.summary.startsWith('The run failed before any job ran'), output.summary);
-  // (the second listRuns was asked, and the run, confirmed, remembered)
+  // (the second listRuns was asked; a run aged out is not remembered: nothing vouches for it now)
   assert.strictEqual(n, 2);
-  assert.ok(JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8')).runs['2'] != null);
+  const c = fs.existsSync(cacheFile(dataRoot)) ? JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8')) : {runs: {}};
+  assert.strictEqual(c.runs['2'], undefined);
 });
 
 test('a conclusion turned in progress at the same attempt reads "not listed yet", never "attempt N started after it was listed"', async() => {
@@ -1586,12 +1587,14 @@ test('another run, confirmed in progress at the same attempt or with another con
 });
 
 test('no confirming listRuns after a rate limit; one refused for a rate limit sets capHit', async() => {
-  // (run 3's listing is refused for a rate limit; run 1 listed no job before it)
-  const before = limited(world({runs: [target(), run(3, 15, [job('test', FAIL('t one'))]), run(1, 10, [])]}),
+  // (run 1, newer, lists no job first; then run 3's listing is refused for a rate limit)
+  const before = limited(world({runs: [target(), run(1, 18, []), run(3, 15, [job('test', FAIL('t one'))])]}),
     (tool, args) => tool === 'actions_list' && args.method === 'list_workflow_jobs' && args.resource_id === '3');
   const out1 = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false}, makeCtx(before), {dataRoot: tmp(), listAtOnce: 1});
   assert.ok(validOutput(out1), JSON.stringify(validOutput.errors));
+  assert.ok(before.seen.some((x) => x.tool === 'actions_list' && x.args.method === 'list_workflow_jobs' && x.args.resource_id === '1'), 'run 1 listed');
   assert.strictEqual(before.seen.filter((x) => x.tool === 'actions_list' && x.args.method === 'list_workflow_runs').length, 1, 'not asked');
+  assert.ok(out1.coverage.logsUnavailable.some((u) => u.runId === '1'), JSON.stringify(out1.coverage.logsUnavailable));
   assert.strictEqual(out1.coverage.capHit, true);
   // (the confirm itself refused for a rate limit)
   let runsListed = 0;
@@ -1671,4 +1674,36 @@ test('a re-run success\'s own list holding the job, its attempt before readable:
     const h = byName(later).lint;
     assert.deepStrictEqual([h.verdict, h.why, h.notCompared], ['unknown', 'history_not_compared', 1], `${conclusion}: ${JSON.stringify(h)}`);
   }
+});
+
+test('a run confirmed to list no job is kept as a no-jobs record, never as a list of what it failed', async() => {
+  const dataRoot = tmp();
+  const {output} = await racing(world({runs: [target(), run(1, 10, [], {conclusion: 'cancelled'})]}), dataRoot);
+  assert.strictEqual(byName(output).test.verdict, 'new');
+  const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
+  assert.strictEqual(c.runs['1'].noJobs, true, JSON.stringify(c.runs['1']));
+  assert.strictEqual(c.runs['1'].failedJobs, undefined);
+});
+
+test('the triaged run whose listing says an attempt listRuns did not, with no job yet: held for the confirm, a re-run', async() => {
+  // (listRuns gives no attempt numbers; the jobs listing says attempt 2, its jobs queued: none failed or passed)
+  const gh = world({runs: [run(2, 20, [], {attempt: null}), ok(1, 10)]});
+  const ctx = makeCtx(gh);
+  const call = ctx.call;
+  let runsListed = 0;
+  ctx.call = async(a, i) => {
+    const o = await call(a, i);
+    if (/githubService\.failedJobs$/.test(a) && i.runId === '2') o.output.attempt = 2;
+    if (/githubService\.listRuns$/.test(a) && ++runsListed === 2) for (const r of o.output.runs) if (r.runId === '2') r.conclusion = null;
+    return o;
+  };
+  const output = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: tmp()});
+  assert.ok(validOutput(output), JSON.stringify(validOutput.errors));
+  assert.strictEqual(output.status, 'rerun-in-progress', output.summary);
+});
+
+test('the latest failed run, no run_id given, found finished otherwise: said as the run listed as the latest failed one', async() => {
+  const {output} = await racing(world({runs: [run(2, 20, []), ok(1, 10)]}), tmp(), {again: {2: {attempt: 1, conclusion: 'cancelled'}}, input: {runId: undefined}});
+  assert.strictEqual(output.status, 'run-not-failed');
+  assert.ok(output.summary.startsWith('Run 2 was listed as the latest failed run, but GitHub, asked again, now gives it the conclusion cancelled; ask again for the newest failed run.'), output.summary);
 });
