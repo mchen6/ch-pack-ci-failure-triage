@@ -96,9 +96,10 @@ three shapes). The triage result has exactly these fields:
       is not flaky. Runs after this one count too.
     - `unknown` does not say whether the failure is new: `why` says whether
       this job's own log was not read (`own_log_not_read`), some runs could
-      not be compared (`history_not_compared`; `notCompared` counts the runs),
-      or a job of another name is known to have failed the same way
-      (`seen_under_another_job_name`).
+      not be compared (`history_not_compared`; `notCompared` counts the other
+      runs), an earlier attempt of this run could not be compared, and nothing
+      else (`earlier_attempt_not_compared`), or a job of another name is known
+      to have failed the same way (`seen_under_another_job_name`).
 
     "The same failure" means the same signature from ch-step-failure-signature,
     for the job of the same name. Only runs that did not pass are listed, so
@@ -331,9 +332,10 @@ Three facts you can check on your own machine, with your ch-local home as
     step names over 200 characters, are hashed with the pack's key.
   - Some entries carry flags: `noJobs` for a failed run with no job, `earlier`
     and `lost` for jobs an earlier attempt of the run failed (`earlier` holds
-    their ids), `notFailed` for a run that was a success when listed,
-    `unsigned` for a log with nothing to compare, and `expired` for a log past
-    GitHub's retention.
+    their ids), `notFailed` for a run that was a success when listed, `gap`
+    for a run an attempt before whose entry was never seen (first cached at
+    attempt 2 or later, or an attempt skipped), `unsigned` for a log with
+    nothing to compare, and `expired` for a log past GitHub's retention.
   - Beside the caches are the pack's key, `/data/.pack-key` (above). A cache
     that could not be read, or one of an older version, is moved aside as
     `fingerprints.json.unreadable-<time>`; an older version's step names are

@@ -232,7 +232,7 @@ test('a cache of the old shape is rebuilt and said, its first-job signatures nev
   const {output} = await go(gh, {runId: '2'}, dataRoot);
   assert.strictEqual(byName(output).test.verdict, 'recurring');
   assert.strictEqual(output.coverage.historyRebuilt, true);
-  assert.strictEqual(JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8')).version, 2);
+  assert.strictEqual(JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8')).version, 3);
 });
 
 test('an old cache whose logs have since expired: it could not tell, never "new"', async () => {
@@ -651,7 +651,7 @@ test('an old cache too deep to write back leaves no raw step name on disk, and c
   fs.writeFileSync(cacheFile(dataRoot), `{"version":1,"runs":{"1":{"jobId":1,"signature":"${'a'.repeat(64)}","step":"Run git push raw-step-text","commit":"c","createdAt":"t","x":${deep}}}}`);
   await go(world({runs: [target()]}), {runId: '2'}, dataRoot);
   for (const f of fs.readdirSync(dir)) assert.ok(!fs.readFileSync(path.join(dir, f), 'utf8').includes('raw-step-text'), f);
-  assert.strictEqual(JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8')).version, 2);
+  assert.strictEqual(JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8')).version, 3);
 });
 
 // A success triaged for a job that failed in it is not compared with the other
@@ -699,7 +699,11 @@ test('a failure that failed the same way in an earlier attempt of its own run is
   const both = tmp();
   const two = () => [run(2, 20, [job('test', FAIL('t one'))]), run(1, 10, [job('test', FAIL('t one'))])];
   await attempted(world({runs: two()}), {2: 1}, both);
-  const r = byName(await attempted(world({runs: two()}), {2: 2}, both)).test;
+  const rout = await attempted(world({runs: two()}), {2: 2}, both);
+  const r = byName(rout).test;
+  // (the run's own history and the report's summary say it too)
+  assert.strictEqual(rout.history.earlierAttempt, true);
+  assert.ok(rout.summary.includes(', and in an earlier attempt of this run'), rout.summary);
   assert.deepStrictEqual([r.verdict, r.count, r.earlierAttempt], ['recurring', 2, true], JSON.stringify(r));
   // (side by side: run 1 failed this way, then passed on its re-run: flaky, as before)
   const root = tmp();
@@ -732,8 +736,8 @@ test('a list taken twice, or a mark at attempt 1, is no earlier attempt', async(
 const unknownTwice = async(make, attempts, root, what) => {
   for (let call = 0; call < 2; call++) {
     const h = byName(await attempted(world({runs: make()}), attempts, root)).test;
-    assert.deepStrictEqual([h.verdict, h.why, h.earlierAttempt], ['unknown', 'history_not_compared', undefined], `${what}, call ${call + 1}: ${JSON.stringify(h)}`);
-    assert.ok(h.notCompared >= 1, `${what}, call ${call + 1}: notCompared ${h.notCompared}`);
+    // (the earlier attempt alone not compared: its own code, and no other run counted as not compared)
+    assert.deepStrictEqual([h.verdict, h.why, h.earlierAttempt, h.notCompared], ['unknown', 'earlier_attempt_not_compared', undefined, 0], `${what}, call ${call + 1}: ${JSON.stringify(h)}`);
   }
 };
 test('one first seen at attempt 2 or later, or a gap that names another job: not compared, on every call; two back with the same failure known: new, with earlierAttempt', async() => {
@@ -759,12 +763,12 @@ test('an earlier attempt\'s job never read, or read only as expired, or cached u
   const unread = tmp();
   await attempted(world({runs: [run(2, 20, [job('lint', FAIL('t lint')), job('test', FAIL('t one'))]), ok(1, 10)]}), {2: 1}, unread, {maxLogs: 1});
   const h = byName(await attempted(world({runs: runs()}), {2: 2}, unread)).test;
-  assert.deepStrictEqual([h.verdict, h.why], ['unknown', 'history_not_compared'], JSON.stringify(h));
+  assert.deepStrictEqual([h.verdict, h.why, h.notCompared], ['unknown', 'earlier_attempt_not_compared', 0], JSON.stringify(h));
   // (attempt 1: test's log expired)
   const expired = tmp();
   await attempted(world({runs: [run(2, 20, [job('test', 'expired')]), ok(1, 10)]}), {2: 1}, expired);
   const e = byName(await attempted(world({runs: runs()}), {2: 2}, expired)).test;
-  assert.deepStrictEqual([e.verdict, e.why], ['unknown', 'history_not_compared'], JSON.stringify(e));
+  assert.deepStrictEqual([e.verdict, e.why, e.notCompared], ['unknown', 'earlier_attempt_not_compared', 0], JSON.stringify(e));
   // (the run's list cached under another, well-formed key: not compared, on every call)
   const keyed = tmp();
   await attempted(world({runs: runs()}), {2: 1}, keyed);
@@ -799,8 +803,45 @@ test('a list cached at a later attempt than the one listed now (a stale listing)
   await attempted(world({runs: runs()}), {2: 1}, root);
   await attempted(world({runs: runs()}), {2: 3}, root);
   const h = byName(await attempted(world({runs: runs()}), {2: 2}, root)).test;
-  // (cached at 3, listed at 2: the marks made at 3 are not trusted, and attempt 2 is not vouched for)
-  assert.deepStrictEqual([h.verdict, h.why, h.earlierAttempt], ['unknown', 'history_not_compared', undefined], JSON.stringify(h));
+  // (cached at 3, listed at 2: a stale listing, not compared and not remembered)
+  assert.deepStrictEqual([h.verdict, h.why, h.earlierAttempt], ['unknown', 'earlier_attempt_not_compared', undefined], JSON.stringify(h));
+});
+
+test('the summary says an earlier attempt of this run could not be compared, not another run', async() => {
+  const runs = () => [run(2, 20, [job('test', FAIL('t one'))]), ok(1, 10)];
+  const out = await attempted(world({runs: runs()}), {2: 2}, tmp());
+  assert.ok(out.summary.includes('failed; whether it is new could not be told: an earlier attempt of this run could not be compared'), out.summary);
+  assert.ok(!/other run/.test(out.summary), out.summary);
+});
+
+test('a cache of version 2 (no gap marks: 0.7.7, or a downgrade) is set aside and rebuilt, and said', async() => {
+  const runs = () => [run(2, 20, [job('test', FAIL('t one'))]), ok(1, 10)];
+  const root = tmp();
+  await attempted(world({runs: runs()}), {2: 1}, root);
+  const c = JSON.parse(fs.readFileSync(cacheFile(root), 'utf8'));
+  assert.strictEqual(c.version, 3);
+  // (as 0.7.7 would leave it: version 2, the run at attempt 2, no gap mark)
+  c.version = 2;
+  c.runs['2'].attempt = 2;
+  delete c.runs['2'].gap;
+  fs.writeFileSync(cacheFile(root), JSON.stringify(c));
+  const out = await attempted(world({runs: runs()}), {2: 2}, root);
+  assert.strictEqual(out.coverage.historyRebuilt, true);
+  assert.ok(out.summary.includes('history rebuilt'), out.summary);
+  assert.notDeepStrictEqual([byName(out).test.verdict, byName(out).test.earlierAttempt], ['new', undefined], JSON.stringify(byName(out).test));
+});
+
+test('a stale listing (the cached attempt above the listed one) is not compared and not remembered: 1, 2, 3, then 2, twice', async() => {
+  const runs = () => [run(2, 20, [job('test', FAIL('t one'))]), ok(1, 10)];
+  const root = tmp();
+  for (const a of [1, 2, 3]) await attempted(world({runs: runs()}), {2: a}, root);
+  const before = JSON.parse(fs.readFileSync(cacheFile(root), 'utf8')).runs['2'];
+  for (let call = 0; call < 2; call++) {
+    const h = byName(await attempted(world({runs: runs()}), {2: 2}, root)).test;
+    assert.deepStrictEqual([h.verdict, h.why, h.earlierAttempt], ['unknown', 'earlier_attempt_not_compared', undefined], `call ${call + 1}: ${JSON.stringify(h)}`);
+    const after = JSON.parse(fs.readFileSync(cacheFile(root), 'utf8')).runs['2'];
+    assert.deepStrictEqual(after, before, `call ${call + 1}: the stale listing rewrote the run's entry`);
+  }
 });
 
 test('the second identical call reads as the first: an entry with no attempt, an earlier attempt that had no failed job or passed, a lost list under the same key', async() => {
@@ -930,7 +971,10 @@ test('the longest summaries fit whole in 520; a longer one is cut before its clo
   const jobs = Array.from({length: 999}, (_, i) => { const k = Object.keys(why)[i % 5]; return {history: {verdict: k === 'elsewhere' ? 'unknown' : k, why: why[k]}}; });
   const coverage = {logsExpired: 5000, logsTruncated: 50, logsUnavailable: Array.from({length: 50}, () => ({})), capHit: true, historyRebuilt: true};
   for (const s of [summaries.several(jobs, 100, coverage), summaries.cannotTell('s', {notCompared: 99}, 100, coverage),
-    summaries.one('s', {verdict: 'new', why: null}, 100, coverage), summaries.one('s', {why: 'seen_under_another_job_name', elsewhere: 99}, 100, coverage), summaries.one('s', {verdict: 'new', why: null}, 1, coverage)]) {
+    summaries.one('s', {verdict: 'new', why: null}, 100, coverage), summaries.one('s', {why: 'seen_under_another_job_name', elsewhere: 99}, 100, coverage), summaries.one('s', {verdict: 'new', why: null}, 1, coverage),
+    // (with an earlier attempt: the full clause or the short one, never a cut)
+    summaries.one('s', {verdict: 'new', why: null, earlierAttempt: true}, 100, coverage), summaries.one('s', {verdict: 'new', why: null, earlierAttempt: true}, 1, coverage),
+    summaries.cannotTell('s', {notCompared: 99, why: 'history_not_compared', earlierUnread: true}, 100, coverage), summaries.cannotTell('s', {notCompared: 0, why: 'earlier_attempt_not_compared'}, 100, coverage)]) {
     assert.ok(s.length <= 520 && !s.includes('…'), `${s.length}: ${s}`);
     assert.ok(s.includes('; a limit was reached, so some logs or job lists were not read; history rebuilt (the cached history was out of date)'), s);
     assert.ok(s.endsWith(` ${NOTE}`), s);
