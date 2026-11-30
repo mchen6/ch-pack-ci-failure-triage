@@ -177,3 +177,30 @@ test('run_id given as a number is accepted', async () => {
   assert.strictEqual(output.run.id, '7');
   for (const bad of [0, -1, 1.5, 2 ** 53]) await assert.rejects(triage({run_id: bad}, ctx), (e) => e.code === 'INPUT_REJECTED', String(bad));
 });
+
+// A refusal about the caller's input is kind 'caller' (the runtime counts it as the module's refusal, never as a
+// failure): RUN_NOT_FOUND, INPUT_REJECTED, and a repository GitHub answers 404 for (REPO_NOT_FOUND). A server
+// that fails otherwise is not the caller's: it passes on as it came.
+test('each refusal about the caller\'s input is kind \'caller\'; a failing server is not', async () => {
+  const one = [{id: 1, conclusion: 'failure', at: '2026-11-10T00:00:00Z', jobs: [{id: 10, name: 't', step: 'Run x', log: runnerLog('Run x', ['boom'])}]}];
+  await assert.rejects(triage({repo: 'acme/widgets', run_id: '999'}, makeCtx(world({runs: one}))), (err) => err.code === 'RUN_NOT_FOUND' && err.kind === 'caller');
+  await assert.rejects(triage({repo: 'acme/widgets', window: 0}, makeCtx(world({runs: one}))), (err) => err.code === 'INPUT_REJECTED' && err.kind === 'caller');
+  const answering = (text) => {
+    const gh = world({runs: one});
+    const g = (tool, args) => (tool === 'actions_list' && args.method === 'list_workflow_runs' ? {isError: true, content: [{type: 'text', text}]} : gh(tool, args));
+    g.seen = gh.seen;
+    return g;
+  };
+  const notFound = (err) => err.code === 'REPO_NOT_FOUND' && /acme\/nope was not found on GitHub, or the token in use can't see it: check the name, and that the token's repository access includes it$/.test(err.message);
+  // (both forms GitHub's 404 reaches the access part in)
+  for (const text of ['failed to list workflow runs: GET https://github.invalid/repos/acme/nope/actions/runs: 404 Not Found []', 'failed to list workflow runs: unexpected status code: 404']) {
+    await assert.rejects(triage({repo: 'acme/nope'}, makeCtx(answering(text))), (err) => notFound(err) && err.kind === 'caller', text);
+  }
+  // (the repository from the defaultRepo setting: the setting's to fix, counted as a failure)
+  await assert.rejects(triage({}, makeCtx(answering('failed to list workflow runs: unexpected status code: 404'), {settings: {defaultRepo: 'acme/nope'}})),
+    (err) => notFound(err) && err.kind !== 'caller');
+  // (a 404 that is not the last status the text gives is no 404; anything else passes on as it came)
+  const bad = 'failed to list workflow runs: GET https://github.invalid/repos/acme/widgets/actions/runs: 404 Not Found; then: 502 Bad Gateway []';
+  await assert.rejects(triage({repo: 'acme/widgets'}, makeCtx(answering(bad))),
+    (err) => err.code === 'REMOTE_FAILED' && err.kind !== 'caller' && err.details != null && err.details.serverText === bad);
+});

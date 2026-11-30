@@ -8,7 +8,9 @@ const INPUT = ['run_id', 'repo', 'window', 'max_logs', 'owner_hint'];
 // a check of its own: the module's own code through the runtime's ctx.error
 // (countinghouse's logger step 1 removed the DeviceError global, and a
 // catalogue code such as ARGUMENTS_INVALID is the runtime's, not a module's)
-const invalid = (ctx, message) => ctx.error('INPUT_REJECTED', message);
+// (the caller's input is at fault: kind 'caller', so the runtime counts it as
+// the module's refusal, never as a failure of its own)
+const invalid = (ctx, message) => ctx.error('INPUT_REJECTED', message, null, {kind: 'caller'});
 const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 
 module.exports = async (input, ctx) => {
@@ -24,6 +26,7 @@ module.exports = async (input, ctx) => {
   const repo = resolveRepo(i, ctx.settings);
   // none: the runtime asks for the setting, in its own words (SETTING_REQUIRED)
   if (repo == null) throw ctx.settingRequired('defaultRepo');
-  const output = await triage({repo, runId: i.run_id === undefined ? undefined : String(i.run_id), window: i.window === undefined ? 50 : i.window, maxLogs: i.max_logs === undefined ? 20 : i.max_logs, ownerHint: i.owner_hint !== false}, ctx);
+  // (whether the call named the repository: a 404 is then the caller's to fix, else its setting's)
+  const output = await triage({repo, repoNamed: i.repo !== undefined, runId: i.run_id === undefined ? undefined : String(i.run_id), window: i.window === undefined ? 50 : i.window, maxLogs: i.max_logs === undefined ? 20 : i.max_logs, ownerHint: i.owner_hint !== false}, ctx);
   return {output};
 };
