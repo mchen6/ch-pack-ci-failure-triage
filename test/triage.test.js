@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {makeCtx} = require('./fake-ctx');
+const {makeCtx, hopViolations} = require('./fake-ctx');
 const {recordedServer, world, runnerLog, sha} = require('./github');
 const {triage} = require('../lib/chain');
 
@@ -1013,9 +1013,14 @@ test('a run cached with its attempt number is kept when a later list gives none,
 test('a hint the report refuses is dropped, never a failed call', async () => {
   // (the report takes 39 and "[bot]" since 0.4.4: one past that)
   const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90, FAIL(1))]})], commits: {[sha(9)]: `${'a'.repeat(40)}[bot]`}});
+  const before = hopViolations().length;
   const {output} = await go(gh, {});
   assert.strictEqual(output.owner_hint, null);
   assert.strictEqual(typeof output.summary, 'string');
+  // (owner-hint's declared input refuses that login, as the runtime would at
+  // the hop: refused there, and dropped all the same; expected, so not a fault)
+  assert.deepStrictEqual(hopViolations().slice(before).map((v) => v.address), ['ch-step-owner-hint/ownerService.hint']);
+  hopViolations().length = before;
 });
 
 // ---- the medium on the final-pass PR ----
