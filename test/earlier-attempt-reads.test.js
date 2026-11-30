@@ -62,9 +62,9 @@ test('attempt 1 failed the job the same way: new, with earlierAttempt (the verdi
 
 test('attempt 1 can\'t be read -- no job shown there, its listing unavailable, or no log left in the bound: unknown, never new', async () => {
   const none = await ask(world({runs: [pickedAt2([]), ...others]}), root());
-  assert.deepStrictEqual([h(none).verdict, h(none).why], ['unknown', 'history_not_compared']);
+  assert.deepStrictEqual([h(none).verdict, h(none).why], ['unknown', 'earlier_attempt_not_compared']);
   const down = await ask(world({runs: [pickedAt2(failedAt1(OTHER), {earlierUnavailable: true}), ...others]}), root());
-  assert.deepStrictEqual([h(down).verdict, h(down).why], ['unknown', 'history_not_compared']);
+  assert.deepStrictEqual([h(down).verdict, h(down).why], ['unknown', 'earlier_attempt_not_compared']);
   const bound = await ask(world({runs: [pickedAt2(failedAt1(OTHER)), ...others]}), root(), 1);
   assert.deepStrictEqual([h(bound).verdict, h(bound).why, bound.coverage.capHit], ['unknown', 'history_not_compared', true]);
 });

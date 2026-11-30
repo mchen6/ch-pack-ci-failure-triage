@@ -547,7 +547,6 @@
               "summary",
               "run",
               "failed_jobs",
-              "passed_jobs",
               "errors",
               "history",
               "owner_hint",
