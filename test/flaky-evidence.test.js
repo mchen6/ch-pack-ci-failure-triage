@@ -167,3 +167,24 @@ test('one flaky job: the full form says where its evidence is; the short form do
   const short = summaries.flaky('s', h, 100, big, () => 1);
   assert.ok(short.length <= 520 && !short.includes('its evidence is in'), short);
 });
+
+test('the pointer goes first where only it would not fit: the full words are kept, for either rule', () => {
+  const POINTER = '; its evidence is in failed_jobs[0].history.evidence';
+  const h = (evidence) => ({verdict: 'flaky', count: 2, runIds: ['1', '9'], firstSeen: {runId: '1', commit: S, createdAt: at(1)}, lastSeen: {runId: '9', commit: S, createdAt: at(9)}, why: null, evidence});
+  const cases = [
+    [(n) => h({rule: 'same-commit-passed', commit: S, passed: [{runId: '9'.repeat(n), createdAt: at(2)}]}), 'so the same code both passed and failed this way'],
+    [(n) => h({rule: 'alternated', branch: 'feature/x', times: Number('9'.repeat(Math.min(n, 15)))}), 'runs failing this way and passing runs alternated']];
+  const coverages = [];
+  for (const e of [0, 7, 5000]) for (const t of [0, 7, 5000]) for (const u of [0, 3, 50]) for (const cap of [false, true]) for (const rebuilt of [false, true]) {
+    coverages.push({logsExpired: e, logsTruncated: t, logsUnavailable: Array.from({length: u}, () => ({})), capHit: cap, historyRebuilt: rebuilt});
+  }
+  for (const [make, words] of cases) {
+    let found = null;
+    for (let n = 1; n <= 32 && found == null; n++) for (const c of coverages) {
+      const s = summaries.flaky('s', make(n), 100, c, () => 1);
+      if (s.includes(words) && !s.includes(POINTER)) { found = s; break; }
+    }
+    assert.ok(found != null, `never the full words without the pointer: ${words}`);
+    assert.ok(found.length <= 520, found);
+  }
+});
