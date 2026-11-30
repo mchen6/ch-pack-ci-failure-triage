@@ -225,12 +225,12 @@
                               ]
                             },
                             "notCompared": {
-                              "title": "runs that could not be compared with this job: their job of this name could not be read or has no usable signature, or their jobs were not or could not be listed, or they did not pass and their workflow can't be told, or an earlier attempt of theirs was not read",
+                              "title": "how many other runs in the window could not be compared: their job of this name could not be read or has no usable signature, or their jobs were not or could not be listed, or they did not pass and their workflow can't be told, or an earlier attempt of theirs was not read",
                               "type": "integer",
                               "minimum": 0
                             },
                             "why": {
-                              "title": "why the verdict is unknown, else null: own_log_not_read (this job's own log could not be read), history_not_compared (notCompared says how many runs; 0 when no run is known to be of its workflow, or this job's log gave no usable signature), seen_under_another_job_name (no job of this name failed the same way, but a job of another name did, so it may be a repeat)",
+                              "title": "why the verdict is unknown, else null: own_log_not_read (this job's own log could not be read), history_not_compared (notCompared says how many other runs; 0 when no run is known to be of its workflow, or this job's log gave no usable signature), seen_under_another_job_name (no job of this name failed the same way, but a job of another name did, so it may be a repeat), earlier_attempt_not_compared (an earlier attempt of this run could not be compared, and nothing else)",
                               "type": [
                                 "string",
                                 "null"
@@ -238,9 +238,14 @@
                               "enum": [
                                 "own_log_not_read",
                                 "history_not_compared",
+                                "earlier_attempt_not_compared",
                                 "seen_under_another_job_name",
                                 null
                               ]
+                            },
+                            "earlierAttempt": {
+                              "type": "boolean",
+                              "description": "true when this failure also failed the same way in an earlier attempt of this run (a re-run of failed jobs that failed again): counted once, the run listed once"
                             }
                           },
                           "required": [
@@ -409,6 +414,10 @@
                           "maxLength": 32
                         },
                         "maxItems": 1000
+                      },
+                      "earlierAttempt": {
+                        "type": "boolean",
+                        "description": "true when this failure also failed the same way in an earlier attempt of this run (a re-run of failed jobs that failed again): counted once, the run listed once"
                       }
                     },
                     "required": [
