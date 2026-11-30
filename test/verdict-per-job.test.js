@@ -713,6 +713,27 @@ const sameTwice = async(make, attempts, root, want, what) => {
     assert.deepStrictEqual([h.verdict, h.earlierAttempt], want, `${what}, call ${call + 1}: ${JSON.stringify(h)}`);
   }
 };
+test('a recurring verdict of one run never carries earlierAttempt: the report takes it with 2 runs or more', async() => {
+  // (attempt 1 fails test, cached; a later run's failure of test is unread, so dedupe calls the one-run group recurring;
+  // that unread run is not compared, so the verdict is unknown before earlierAttempt is weighed -- and the pack's
+  // own check keeps a one-run recurring one from carrying it besides)
+  const root = tmp();
+  await attempted(world({runs: [run(2, 20, [job('test', FAIL('t one'))]), ok(1, 10)]}), {2: 1}, root);
+  const out = await attempted(world({runs: [run(3, 30, [job('test', 'expired')]), run(2, 20, [job('test', FAIL('t one'))]), ok(1, 10)]}), {2: 2}, root);
+  const h = byName(out).test;
+  assert.deepStrictEqual([h.verdict, h.why, h.earlierAttempt], ['unknown', 'history_not_compared', undefined], JSON.stringify(h));
+});
+
+test('a list cached at a later attempt than the one listed now (a stale listing): its marks are not this attempt\'s earlier jobs', async() => {
+  const runs = () => [run(2, 20, [job('test', FAIL('t one'))]), ok(1, 10)];
+  const root = tmp();
+  await attempted(world({runs: runs()}), {2: 1}, root);
+  await attempted(world({runs: runs()}), {2: 3}, root);
+  const h = byName(await attempted(world({runs: runs()}), {2: 2}, root)).test;
+  // (cached at 3, listed at 2: the marks made at 3 are not trusted, and attempt 2 is not vouched for)
+  assert.deepStrictEqual([h.verdict, h.why, h.earlierAttempt], ['unknown', 'history_not_compared', undefined], JSON.stringify(h));
+});
+
 test('the second identical call reads as the first: an entry with no attempt, an earlier attempt that had no failed job or passed, a lost list under the same key', async() => {
   const runs = () => [run(2, 20, [job('test', FAIL('t one'))]), ok(1, 10)];
   // (an old or hand-made entry with no attempt: unvouched at attempt 2, on both calls)
@@ -822,7 +843,7 @@ test('the longest summaries fit whole in 520; a longer one is cut before its clo
   for (const s of [summaries.several(jobs, 100, coverage), summaries.cannotTell('s', {notCompared: 99}, 100, coverage),
     summaries.one('s', {verdict: 'new', why: null}, 100, coverage), summaries.one('s', {why: 'seen_under_another_job_name', elsewhere: 99}, 100, coverage), summaries.one('s', {verdict: 'new', why: null}, 1, coverage)]) {
     assert.ok(s.length <= 520 && !s.includes('…'), `${s.length}: ${s}`);
-    assert.ok(s.includes('; a limit was reached, so some logs or job lists were not read; history rebuilt (the failure signature changed)'), s);
+    assert.ok(s.includes('; a limit was reached, so some logs or job lists were not read; history rebuilt (the cached history was out of date)'), s);
     assert.ok(s.endsWith(` ${NOTE}`), s);
   }
   const long = summaries.noted('x'.repeat(600));
