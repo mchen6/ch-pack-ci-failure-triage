@@ -137,7 +137,8 @@ test('a rate limit mid-batch: the answer and cache are one at a time\'s; at most
 });
 
 test('a run whose listing answers another attempt (a re-run) is not compared, and none of its jobs\' logs is started', async () => {
-  // (call 1 caches the window's lists; in call 2 run 27 has been re-run: its listing says attempt 2)
+  // (call 1 caches the lists of runs 29 and 28; in call 2 run 28 has been re-run: its listing says attempt 2)
+  const outputs = [];
   for (const listAtOnce of [1, 4]) {
     const dataRoot = tmp();
     fs.writeFileSync(path.join(dataRoot, '.pack-key'), Buffer.alloc(32, 7), {mode: 0o600});
@@ -147,13 +148,16 @@ test('a run whose listing answers another attempt (a re-run) is not compared, an
     const call = ctx.call;
     ctx.call = async(address, input) => {
       const o = await call(address, input);
-      if (/githubService\.failedJobs$/.test(address) && input.runId === '27') o.output.attempt = 2;
+      if (/githubService\.failedJobs$/.test(address) && input.runId === '28') o.output.attempt = 2;
       return o;
     };
     const output = await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot, listAtOnce});
-    assert.ok(!gh.started.some(([tool, id]) => tool === 'get_job_logs' && id.startsWith('27')), `${listAtOnce}: ${JSON.stringify(gh.started)}`);
+    assert.ok(gh.seen.some((x) => x.tool === 'actions_list' && x.args.method === 'list_workflow_jobs' && String(x.args.resource_id) === '28'), 'run 28 listed again');
+    assert.ok(!gh.started.some(([tool, id]) => tool === 'get_job_logs' && id.startsWith('28')), `${listAtOnce}: ${JSON.stringify(gh.started)}`);
     assert.ok(output.failed_jobs.every((j) => j.history.notCompared >= 1), JSON.stringify(output.failed_jobs.map((j) => j.history)));
+    outputs.push(output);
   }
+  assert.deepStrictEqual(outputs[1], outputs[0]);
 });
 
 test('the calls started ahead are all settled before the triage answers, a rate limit included', async () => {
@@ -170,3 +174,87 @@ test('the calls started ahead are all settled before the triage answers, a rate 
   await go(served, {});
   assert.strictEqual(pending, 0, 'none left running');
 });
+
+// (a GitHub stand-in whose log reads wait at a gate each, opened by the test)
+function gated(gh) {
+  const gates = new Map();
+  const served = (tool, args) => {
+    if (tool !== 'get_job_logs') return gh(tool, args);
+    const id = String(args.job_id);
+    served.started.push(id);
+    return new Promise((resolve) => gates.set(id, () => resolve(served.answer(tool, args) || gh(tool, args))));
+  };
+  served.started = [];
+  served.seen = gh.seen;
+  served.answer = () => null;
+  served.open = (id) => { const g = gates.get(id); gates.delete(id); g(); };
+  served.waiting = () => [...gates.keys()];
+  return served;
+}
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+const until = async (ok) => { for (let i = 0; i < 2000 && !ok(); i++) await turn(); assert.ok(ok(), 'never came'); };
+
+test('a rate limit answered ahead of its turn: no read starts after it, the ones under way finish', async () => {
+  // (the triaged run with eight failed jobs: reads left after the three under way)
+  const eight = runs();
+  eight[0] = {...eight[0], jobs: Array.from({length: 8}, (_, n) => ({id: 300 + n, name: `job ${n}`, step: 'Run npm test', log: FAIL(n % 3)}))};
+  const gh = gated(world({runs: eight}));
+  const limited = '304';
+  gh.answer = (tool, args) => (String(args.job_id) === limited ? gone(`failed to get job logs: GET https://github.invalid/repos/acme/widgets/actions/jobs/${limited}/logs: 429 Too Many Requests []`) : null);
+  const ctx = makeCtx(gh);
+  const done = triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: fs.mkdtempSync(path.join(os.tmpdir(), 'ch-reads-'))});
+  // (the first job, alone, then four of the triaged run's at once)
+  await until(() => gh.waiting().includes('300'));
+  gh.open('300');
+  await until(() => gh.waiting().length === 4);
+  assert.deepStrictEqual(gh.waiting().sort(), ['301', '302', '303', '304']);
+  // (the last of them answers first, with the limit; then the others)
+  gh.open(limited);
+  for (let i = 0; i < 50; i++) await turn();
+  const before = gh.started.length;
+  for (const id of ['301', '302', '303']) { gh.open(id); for (let i = 0; i < 50; i++) await turn(); }
+  // (any read started late is let through too, so the triage ends either way, and the count says it)
+  let finished = false;
+  done.then(() => { finished = true; }, () => { finished = true; });
+  for (let i = 0; i < 2000 && !finished; i++) { for (const id of gh.waiting()) gh.open(id); await turn(); }
+  await done;
+  assert.strictEqual(gh.started.length, before, `started after the limit was known: ${gh.started.slice(before)}`);
+});
+
+test('no log is held once taken: what the triage awaits at its end is the calls\' settling, never their answers', async () => {
+  const inFlight = [];
+  await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: true}, makeCtx(world({runs: runs()})), {dataRoot: fs.mkdtempSync(path.join(os.tmpdir(), 'ch-reads-')), inFlight});
+  assert.ok(inFlight.length > 3, String(inFlight.length));
+  assert.deepStrictEqual(new Set(await Promise.all(inFlight)), new Set([undefined]));
+});
+
+test('the receipt counts every call made, each settled before it: both ways, a rate limit, a fault mid-batch and the 50 unavailable', async () => {
+  const receiptCalls = (o) => Number(/in (\d+) calls to github/.exec(o.summary)[1]);
+  const tooMany = (id) => gone(`failed to get job logs: GET https://github.invalid/repos/acme/widgets/actions/jobs/${id}/logs: 429 Too Many Requests []`);
+  // (every log of runs 29 down to 20 unavailable: past the 50 the report takes)
+  const many = Object.fromEntries(Array.from({length: 10}, (_, i) => 29 - i).flatMap((id) => NAMES.map((_, n) => [id * 10 + n, 'unavailable'])));
+  for (const [label, logs, answer] of [['ordinary', {}, () => null], ['a rate limit', {}, (tool, args) => (tool === 'get_job_logs' && String(args.job_id) === '271' ? tooMany('271') : null)], ['the 50 unavailable', many, () => null]]) {
+    for (const listAtOnce of [1, 4]) {
+      const gh = slow(world({runs: runs(logs)}), {answer});
+      const ctx = makeCtx(gh, {usage: true});
+      const output = await go2(ctx, listAtOnce);
+      assert.strictEqual(receiptCalls(output), ctx.remote.started, `${label}, ${listAtOnce}`);
+      assert.strictEqual(ctx.remote.finished, ctx.remote.started, `${label}, ${listAtOnce}`);
+    }
+  }
+  // (a fault in a read under way: the triage fails, and every call it started has settled)
+  const gh = slow(world({runs: runs()}));
+  const ctx = makeCtx(gh, {usage: true});
+  const call = ctx.call;
+  ctx.call = async(address, input) => {
+    if (/githubService\.jobLog$/.test(address) && String(input.jobId) === '291') throw Object.assign(new Error('a fault'), {code: 'RUNTIME_BUSY'});
+    return call(address, input);
+  };
+  await assert.rejects(go2(ctx, 4));
+  assert.strictEqual(ctx.remote.finished, ctx.remote.started);
+});
+async function go2(ctx, listAtOnce) {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ch-reads-'));
+  fs.writeFileSync(path.join(dataRoot, '.pack-key'), Buffer.alloc(32, 7), {mode: 0o600});
+  return triage({repo: 'acme/widgets', window: 50, maxLogs: 50, ownerHint: true}, ctx, {dataRoot, listAtOnce});
+}

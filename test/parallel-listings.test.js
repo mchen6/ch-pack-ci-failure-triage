@@ -108,7 +108,7 @@ test('a history log refused for a rate limit stops every further GitHub call too
     : gh(tool, args));
   limited.seen = gh.seen;
   // (one at a time, nothing after it; a few at a time, only the log reads
-  // started with it, at most three, finish -- R-pack1-reads-at-once)
+  // started with it, at most three, finish)
   for (const listAtOnce of [1, 4]) {
     gh.seen.length = 0;
     const {output} = await go(limited, {}, {listAtOnce});
@@ -221,7 +221,7 @@ test('a commit read the runtime refuses is said in owner_hint, never a silent ga
   };
   for (const code of ['VALIDATION_TIMEOUT', 'RUNTIME_BUSY']) {
     // (one at a time: no read after it; a few at a time, the same answer, and at
-    // most three more reads, all started before it was known -- R-pack1-reads-at-once)
+    // most three more reads, all started before it was known)
     for (const listAtOnce of [1, 4]) {
       const {n, wrap} = counting(() => new CountinghouseError(code));
       const {output} = await go(two(), {}, {wrap, listAtOnce});
