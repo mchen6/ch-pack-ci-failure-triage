@@ -1633,7 +1633,9 @@ test('the triaged run that lists no job, the confirm not made: says so', async()
   const gh = limited(world({runs: [run(2, 20, []), ok(1, 10)]}), (tool, args) => tool === 'actions_list' && args.method === 'list_workflow_runs' && ++runsListed === 2);
   const output = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false}, makeCtx(gh), {dataRoot: tmp()});
   assert.ok(validOutput(output), JSON.stringify(validOutput.errors));
-  assert.ok(/^The run failed before any job ran \([^)]*\), so there is no log to read[^.]*; whether it was re-run since could not be checked\./.test(output.summary), output.summary);
+  assert.ok(/^The run failed before any job ran \([^)]*\), so there is no log to read; whether it was re-run since could not be checked[;.]/.test(output.summary), output.summary);
+  // (its own listing was given: no row for it)
+  assert.ok(!output.coverage.logsUnavailable.some((u) => u.runId === '2'), JSON.stringify(output.coverage.logsUnavailable));
 });
 
 test('a rerun-in-progress answer keeps the listings made before it: the call after reads them from the cache', async() => {
@@ -1643,4 +1645,12 @@ test('a rerun-in-progress answer keeps the listings made before it: the call aft
   const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
   assert.ok(c.runs['4'] != null, 'run 4 remembered');
   assert.strictEqual(c.runs['2'], undefined, 'the target not');
+});
+
+test('the triaged run that lists no job: a confirm giving no attempt number is a re-run with none said; one finished otherwise than failed is not a failure', async() => {
+  const {output} = await racing(world({runs: [run(2, 20, []), ok(1, 10)]}), tmp(), {again: {2: {attempt: null, conclusion: 'failure'}}});
+  assert.deepStrictEqual([output.status, output.run], ['rerun-in-progress', {id: '2', attempt: null}]);
+  assert.ok(output.summary.startsWith("Run 2 is being re-run (its new attempt's jobs are not listed yet)"), output.summary);
+  const cancelled = await racing(world({runs: [run(2, 20, []), ok(1, 10)]}), tmp(), {again: {2: {attempt: 1, conclusion: 'cancelled'}}});
+  assert.deepStrictEqual([cancelled.output.status, cancelled.output.run], ['run-not-failed', {id: '2', conclusion: 'cancelled'}]);
 });
