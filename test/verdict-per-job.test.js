@@ -622,8 +622,9 @@ test('a failure that failed the same way in an earlier attempt of its own run is
     const again = await attempted(world({runs: [run(2, 20, [job('test', FAIL('t one'))]), ok(1, 10)]}), {2: 2}, dataRoot);
     const h = byName(again).test;
     assert.deepStrictEqual([h.verdict, h.count, h.runIds, h.earlierAttempt, h.why, h.notCompared], ['new', 1, ['2'], true, null, 0], `call ${call + 1}: ${JSON.stringify(h)}`);
-    // (the run's own history carries it too once the report part takes the
-    // field: ch-step-report 0.5.0, the pin bump this change merges with)
+    // (and the summary says so: never only "no job of this name did")
+    assert.ok(again.summary.includes("; it also failed the same way in an earlier attempt of this run, so a re-run didn't clear it"), again.summary);
+    assert.strictEqual(again.history.earlierAttempt, true, 'and the run\'s own history says it (ch-step-report 0.5.0)');
   }
   // (with another run failing so too: recurring, with earlierAttempt)
   const both = tmp();

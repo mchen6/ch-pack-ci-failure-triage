@@ -391,7 +391,7 @@ for (const [why, set] of [['another algorithm', (r) => { r.algorithm = 'fs0+rule
     assert.strictEqual(second.output.coverage.cacheHits, 0);
     assert.strictEqual(second.output.coverage.historyRebuilt, true);
     assert.strictEqual(second.output.history.count, 3, 'the history from the current signatures');
-    assert.match(second.output.summary, /; history rebuilt \(the failure signature changed\)/);
+    assert.match(second.output.summary, /; history rebuilt \(the cached history was out of date\)/);
     const rewritten = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
     assert.ok(!JSON.stringify(rewritten).includes('5'.repeat(64)), 'every one rewritten with the current algorithm');
     assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules5+names2.${require('../lib/cache').keyId(first.dataRoot)}`));
