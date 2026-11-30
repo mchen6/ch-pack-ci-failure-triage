@@ -99,13 +99,16 @@ four shapes). The triage result has exactly these fields:
     or `{rule: 'alternated', branch, times}` (the branch, redacted and
     screened, or null, where runs failing this way and passing runs
     alternated). The summary says it: for one flaky job, "a run on the commit
-    it failed on (<short>) passed (run X, <date>), so the same code both passed
-    and failed this way", the date said only for a run that passed at its first
-    attempt, or that runs alternated on one branch, never naming it ("GitHub
-    named no branch for them" when it gave none); for several, "N flaky (a run on the same commit,
-    <short>, passed: run X)" when they all name the same run, "(for each, a
-    run on the commit it failed on passed; see each job's evidence)" when they
-    differ, and "(see each job's evidence)" when the rules differ.
+    it failed on (<short>) passed (run X, <date>), so the same code both
+    passed and failed this way", the date said only for a run that passed at
+    its first attempt, or that runs alternated on one branch, never naming it
+    ("GitHub named no branch for them" when it gave none); either ends "; its
+    evidence is in failed_jobs[0].history.evidence" where that fits, and a
+    short form without the pointer is used where even the full words would
+    not. For several, "N flaky (a run on the same commit, <short>, passed: run
+    X)" when they all name the same run, "(for each, a run on the commit it
+    failed on passed; see each job's evidence)" when they differ, and "(see
+    each job's evidence)" when the rules differ.
   - `verdict` is `new`, `flaky`, `recurring` or `unknown`:
     - `new`: this job's failure is in no other counted run compared in the
       window, and no failure after it went unread. With no other counted run,
