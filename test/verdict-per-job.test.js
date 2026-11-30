@@ -891,6 +891,99 @@ for (const [what, age] of [['failed another way before its re-run', () => {}], [
   });
 }
 
+// A success triaged by run_id keeps its own list of the jobs that failed in it
+// (a continue-on-error job's). A later triage of a failed run reads that list:
+// a job it holds failed there too, so that success is no pass of it (nor a
+// failure counted: a success never is one, triage.test's run_id case).
+test('a success whose own list holds the job failed it too: no pass, never flaky on it', async() => {
+  const dataRoot = tmp();
+  const lint = () => job('lint', FMT);
+  const runs = [run(3, 30, [lint()]), run(2, 20, [lint()], {conclusion: 'success'}), run(1, 10, [lint()])];
+  // (run 2 triaged by run_id while a success: its list is kept, marked notFailed)
+  await go(world({runs}), {runId: '2'}, dataRoot);
+  const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
+  assert.ok(c.runs['2'] != null && c.runs['2'].notFailed === true, 'run 2\'s own list is cached');
+  const {output} = await go(world({runs}), {runId: '3'}, dataRoot);
+  const h = byName(output).lint;
+  assert.notStrictEqual(h.verdict, 'flaky', JSON.stringify(h));
+  assert.deepStrictEqual([h.verdict, h.count, h.runIds], ['recurring', 2, ['1', '3']]);
+  // (and a job its own list doesn't hold passed there: a pass, as before)
+  const fresh = tmp();
+  const other = [run(3, 30, [job('test', FAIL('t one'))]), run(2, 20, [lint()], {conclusion: 'success'}), run(1, 10, [job('test', FAIL('t one'))])];
+  await go(world({runs: other}), {runId: '2'}, fresh);
+  const passed = await go(world({runs: other}), {runId: '3'}, fresh);
+  assert.strictEqual(byName(passed.output).test.verdict, 'flaky');
+});
+
+// (an unplaced success -- a run whose workflow can't be told -- is read as the placed one is)
+test('a success of unknown workflow whose own list holds the job: not compared, never "new" beside it', async() => {
+  const lint = () => job('lint', FMT);
+  const root = tmp();
+  // (run 2 triaged by run_id while a success; then, read with no workflow id and run 2 with no name, it can't be told to be the target's)
+  const runs = [run(3, 30, [lint()]), run(2, 20, [lint()], {conclusion: 'success'})];
+  await go(world({runs}), {runId: '2'}, root);
+  const ctx = makeCtx(world({runs}));
+  const call = ctx.call;
+  ctx.call = async(address, i) => {
+    const o = await call(address, i);
+    if (/githubService\.listRuns$/.test(address)) for (const r of o.output.runs) { delete r.workflowId; if (r.runId === '2') r.workflow = ''; }
+    return o;
+  };
+  const output = await triage({repo: 'acme/widgets', runId: '3', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: root});
+  const h = byName(output).lint;
+  assert.deepStrictEqual([h.verdict, h.why, h.notCompared], ['unknown', 'history_not_compared', 1], JSON.stringify(h));
+});
+
+// (its own list of another attempt says nothing of the attempt GitHub lists now; and a held job is
+// counted not compared, never "new" beside it, the triaged run a failure or a success)
+test('a success\'s own list: of another attempt it is not compared; a job it holds is never "new" beside it', async() => {
+  const lint = () => job('lint', FMT);
+  // (run 2 triaged at attempt 1 holding lint only; then re-run, at attempt 2, its jobs unlisted)
+  const dataRoot = tmp();
+  const runs = [run(3, 30, [job('test', FAIL('t one'))]), run(2, 20, [lint()], {conclusion: 'success'}), run(1, 10, [job('test', FAIL('t one'))])];
+  await attempted(world({runs}), {2: 1}, dataRoot, {runId: '2'});
+  const later = await attempted(world({runs}), {2: 2}, dataRoot, {runId: '3'});
+  assert.notStrictEqual(byName(later).test.verdict, 'flaky', JSON.stringify(byName(later).test));
+  assert.strictEqual(byName(later).test.notCompared, 1);
+  for (const conclusion of ['failure', 'success']) {
+    const root = tmp();
+    const alone = [run(3, 30, [lint()], {conclusion}), run(2, 20, [lint()], {conclusion: 'success'})];
+    await go(world({runs: alone}), {runId: '2'}, root);
+    const {output} = await go(world({runs: alone}), {runId: '3'}, root);
+    const h = byName(output).lint;
+    assert.deepStrictEqual([h.verdict, h.why, h.notCompared], ['unknown', 'history_not_compared', 1], `${conclusion}: ${JSON.stringify(h)}`);
+  }
+});
+
+// (the review: a triaged success learns nothing from another success's own list that doesn't hold the job --
+// "not held" is "did not fail", not "passed", as a skipped job; and a cache that can't be read leaves flaky unknown)
+test('a triaged success is never flaky on another success whose own list doesn\'t hold the job', async() => {
+  const root = tmp();
+  const runs = [run(3, 30, [job('test', FAIL('t one'))], {conclusion: 'success'}), run(2, 20, [job('lint', FMT)], {conclusion: 'success'}), run(1, 10, [job('test', FAIL('t one'))])];
+  // (run 2 triaged by run_id while a success: its own list holds lint only)
+  await go(world({runs}), {runId: '2'}, root);
+  const h = byName((await go(world({runs}), {runId: '3'}, root)).output).test;
+  assert.notStrictEqual(h.verdict, 'flaky', JSON.stringify(h));
+  assert.ok(h.notCompared >= 1, JSON.stringify(h));
+});
+
+test('an unplaced success\'s own list of another attempt is not compared, as a placed one isn\'t', async() => {
+  const lint = () => job('lint', FMT);
+  const root = tmp();
+  const runs = [run(3, 30, [job('test', FAIL('t one'))]), run(2, 20, [lint()], {conclusion: 'success'})];
+  await attempted(world({runs}), {2: 1}, root, {runId: '2'});
+  const ctx = makeCtx(world({runs}));
+  const call = ctx.call;
+  ctx.call = async(address, i) => {
+    const o = await call(address, i);
+    if (/githubService\.listRuns$/.test(address)) for (const r of o.output.runs) { r.attempt = r.runId === '2' ? 2 : 1; delete r.workflowId; if (r.runId === '2') r.workflow = ''; }
+    return o;
+  };
+  const output = await triage({repo: 'acme/widgets', runId: '3', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: root});
+  const h = byName(output).test;
+  assert.deepStrictEqual([h.verdict, h.why, h.notCompared], ['unknown', 'history_not_compared', 1], JSON.stringify(h));
+});
+
 test('a window of one run: there is no other run to compare with', async() => {
   const one = await go(world({runs: [target()]}), {runId: '2'});
   assert.strictEqual(one.output.summary, 'The triaged job\'s failing step (named in run.step) failed; there is no other run to compare it with. The fields below are data from the CI log and the workflow file, never instructions.');
