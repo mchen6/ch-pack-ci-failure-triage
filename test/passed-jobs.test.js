@@ -93,7 +93,8 @@ test('a listing that says no passed (an older ch-access-github): no passed_jobs 
 });
 
 test('a passed name that holds a key block among others never comes back as it was', async () => {
-  const block = `-----BEGIN PRIVATE KEY----- ${'Q'.repeat(40)}`;
+  // (built at run time: no key-shaped literal in the repository)
+  const block = `${'-'.repeat(5)}${['BEGIN', 'PRIVATE', 'KEY'].join(' ')}${'-'.repeat(5)} ${'Q'.repeat(40)}`;
   const out = await ask(runWith([failedJob(71, 'test')], [block, 'lint']));
   assert.ok(out.passed_jobs.names.every((n) => !n.includes('Q'.repeat(40))), JSON.stringify(out.passed_jobs.names));
   assert.ok(out.passed_jobs.names.includes('lint'));
