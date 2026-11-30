@@ -34,7 +34,8 @@ test('a pull request\'s run failing the same way does not make a failure recurri
 test('a pull request\'s run passing on the same commit does not make a failure flaky', async () => {
   const gh = world({runs: [run(9, 'failure', 9, {sha: 'a'.repeat(40), jobs: [job(90)]}), run(8, 'success', 8, {sha: 'a'.repeat(40), event: 'pull_request'})]});
   const output = await go(gh);
-  assert.notStrictEqual(output.history.verdict, 'flaky', output.summary);
+  assert.strictEqual(output.failed_jobs[0].history.verdict, 'new', output.summary);
+  assert.strictEqual(output.failed_jobs[0].history.notCompared, 0, 'left out, never "not compared"');
   assert.strictEqual(output.coverage.runsLeftOut, 1);
 });
 
@@ -47,8 +48,8 @@ test('a run of an own-code event counts as before: push, schedule, a manual run,
   }
 });
 
-test('every other event, and a run with none, is left out: pull_request_target, workflow_run, dynamic, an unknown name, no event', async () => {
-  for (const event of ['pull_request_target', 'workflow_run', 'dynamic', 'issue_comment', null]) {
+test('every other event is left out: pull_request_target, workflow_run, dynamic, an unknown name', async () => {
+  for (const event of ['pull_request_target', 'workflow_run', 'dynamic', 'issue_comment']) {
     const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'failure', 8, {event, jobs: [job(80)]})]});
     const output = await go(gh);
     assert.strictEqual(output.history.verdict, 'new', `${event}: ${output.summary}`);
@@ -100,3 +101,37 @@ test('the report is handed only the coverage fields its input declares', async (
   assert.strictEqual(output.coverage.runsLeftOut, 1, 'the answer still says it');
   assert.deepStrictEqual(Object.keys(output.coverage).slice(0, 2), ['runsListed', 'runsLeftOut']);
 });
+
+// A run whose event can't be told (none given, as an older ch-access-github
+// gives none, or a value no event name) might be the repository's own and hold
+// the same failure: it is never left out as if it were known, it is not
+// compared, so a would-be "new" can't be told, never a confident "new"
+test('a run with no event is not compared: a would-be "new" can\'t be told', async () => {
+  const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'failure', 8, {event: null, jobs: [job(80)]})]});
+  const output = await go(gh);
+  assert.strictEqual(output.failed_jobs[0].history.verdict, 'unknown', output.summary);
+  assert.strictEqual(output.failed_jobs[0].history.why, 'history_not_compared');
+  assert.strictEqual(output.failed_jobs[0].history.notCompared, 1);
+  assert.strictEqual(output.coverage.runsLeftOut, 0);
+});
+
+// A run whose workflow can't be told is compared with nothing, and counts as
+// "not compared" only when it could be the repository's own: one a pull
+// request started is left out like any other
+test('a run whose workflow can\'t be told, started by a pull request, does not make a verdict unknown', async () => {
+  const base = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'failure', 8, {event: 'pull_request', jobs: [job(80)]})]});
+  const gh = (tool, args) => {
+    const o = base(tool, args);
+    if (tool === 'actions_list' && args.method === 'list_workflow_runs') {
+      const b = JSON.parse(o.content[0].text);
+      for (const r of b.workflow_runs) if (r.id === 8) { r.name = ''; delete r.workflow_id; }
+      return {content: [{type: 'text', text: JSON.stringify(b)}]};
+    }
+    return o;
+  };
+  gh.seen = base.seen; gh.logsFetched = base.logsFetched;
+  const output = await go(gh);
+  assert.strictEqual(output.failed_jobs[0].history.verdict, 'new', output.summary);
+  assert.strictEqual(output.failed_jobs[0].history.notCompared, 0);
+});
+
