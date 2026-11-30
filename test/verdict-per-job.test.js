@@ -720,6 +720,26 @@ test('a success whose own list holds the job failed it too: no pass, never flaky
   assert.strictEqual(byName(passed.output).test.verdict, 'flaky');
 });
 
+// (an unplaced success -- a run whose workflow can't be told -- is read as the placed one is)
+test('a success of unknown workflow whose own list holds the job: not compared, never "new" beside it', async() => {
+  const lint = () => job('lint', FMT);
+  const root = tmp();
+  // (run 2 triaged by run_id while a success; then, read with no workflow id and run 2 with no name, it can't be told to be the target's)
+  const runs = [run(3, 30, [lint()]), run(2, 20, [lint()], {conclusion: 'success'})];
+  await go(world({runs}), {runId: '2'}, root);
+  const ctx = makeCtx(world({runs}));
+  const call = ctx.call;
+  ctx.call = async(address, i) => {
+    const o = await call(address, i);
+    if (/githubService\.listRuns$/.test(address)) for (const r of o.output.runs) { delete r.workflowId; if (r.runId === '2') r.workflow = ''; }
+    return o;
+  };
+  const output = await triage({repo: 'acme/widgets', runId: '3', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: root});
+  const h = byName(output).lint;
+  assert.notStrictEqual(h.verdict, 'new', JSON.stringify(h));
+  assert.ok(h.notCompared >= 1, JSON.stringify(h));
+});
+
 // (its own list of another attempt says nothing of the attempt GitHub lists now; and a held job is
 // counted not compared, never "new" beside it, the triaged run a failure or a success)
 test('a success\'s own list: of another attempt it is not compared; a job it holds is never "new" beside it', async() => {
