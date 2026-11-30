@@ -37,7 +37,8 @@ function runnerLog(step, lines, exitCode = 1) {
 
 const sha = (n) => n.toString(16).padStart(40, '0');
 
-// runs: [{id, conclusion, workflow?, workflowId? (a number), attempt?, branch?, at, sha?, jobs?: [{id, name, step, log: string | 'expired' | 'unavailable', truncate?}], passed?: [name]}]
+// runs: [{id, conclusion, workflow?, workflowId? (a number), attempt?, branch?, at, sha?, jobs?: [{id, name, step, log: string | 'expired' | 'unavailable', truncate?}], passed?: [name],
+//   earlier?: [{attempt, jobs?: [as jobs], passed?: [name]}] (what a listing filtered "all" shows of the attempts before)}]
 // commits: {sha: login | null}
 function world({runs, commits = {}}) {
   const template = recorded('list_workflow_runs');
@@ -50,7 +51,7 @@ function world({runs, commits = {}}) {
   const jobTemplate = JSON.parse(recorded('list_workflow_jobs').content[0].text).jobs.jobs[1];
   const seen = [];
   const byJob = new Map();
-  for (const r of runs) for (const j of r.jobs || []) byJob.set(String(j.id), j);
+  for (const r of runs) for (const j of [...(r.jobs || []), ...(r.earlier || []).flatMap((e) => e.jobs || [])]) byJob.set(String(j.id), j);
   const serve = (tool, args) => {
     seen.push({tool, args});
     if (tool === 'actions_list' && args.method === 'list_workflow_runs') {
@@ -60,10 +61,20 @@ function world({runs, commits = {}}) {
     }
     if (tool === 'actions_list' && args.method === 'list_workflow_jobs') {
       const run = runs.find((r) => String(r.id) === args.resource_id);
-      const jobs = (run.jobs || []).map((j) => ({...jobTemplate, id: j.id, run_id: run.id, name: j.name, conclusion: 'failure',
+      // (filtered "all": every attempt's jobs, each with its run_attempt -- the earlier attempts' as given, then the latest's)
+      if (args.workflow_jobs_filter != null && args.workflow_jobs_filter.filter === 'all') {
+        if (run.earlierUnavailable === true) return failure('failed to list workflow jobs: unexpected status code: 502 Bad Gateway');
+        const at = (attempt, failed, passed) => [...failed.map((j) => ({...jobTemplate, id: j.id, run_id: run.id, name: j.name, conclusion: 'failure', run_attempt: attempt,
+          steps: [{name: j.step, status: 'completed', conclusion: 'failure', number: 1}]})), ...passed.map((name, n) => ({...jobTemplate, id: Number(`${run.id}${attempt}8${n}`),
+          run_id: run.id, name, conclusion: 'success', run_attempt: attempt, steps: []}))];
+        const jobs = [...(run.earlier || []).flatMap((e) => at(e.attempt, e.jobs || [], e.passed || [])), ...at(run.attempt || 1, run.jobs || [], run.passed || [])];
+        return text({jobs: {total_count: jobs.length, jobs}});
+      }
+      // (each job at the run's own attempt, as GitHub's latest listing gives it)
+      const jobs = (run.jobs || []).map((j) => ({...jobTemplate, id: j.id, run_id: run.id, name: j.name, conclusion: 'failure', run_attempt: run.attempt || 1,
         steps: [{name: 'Set up job', status: 'completed', conclusion: 'success', number: 1}, {name: j.step, status: 'completed', conclusion: 'failure', number: 2}]}))
         // (a run's jobs that passed, by name, listed after its failed ones)
-        .concat((run.passed || []).map((name, n) => ({...jobTemplate, id: Number(`${run.id}9${n}`), run_id: run.id, name, conclusion: 'success',
+        .concat((run.passed || []).map((name, n) => ({...jobTemplate, id: Number(`${run.id}9${n}`), run_id: run.id, name, conclusion: 'success', run_attempt: run.attempt || 1,
           steps: [{name: 'Set up job', status: 'completed', conclusion: 'success', number: 1}]})));
       return text({jobs: {total_count: jobs.length, jobs}});
     }
@@ -81,6 +92,8 @@ function world({runs, commits = {}}) {
     throw new Error(`world: unexpected ${tool}`);
   };
   serve.seen = seen;
+  // (the runs served, so a test can set a run's attempt everywhere GitHub would say it)
+  serve.runs = runs;
   serve.logsFetched = () => seen.filter((s) => s.tool === 'get_job_logs').length;
   return serve;
 }
