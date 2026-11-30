@@ -736,8 +736,7 @@ test('a success of unknown workflow whose own list holds the job: not compared, 
   };
   const output = await triage({repo: 'acme/widgets', runId: '3', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: root});
   const h = byName(output).lint;
-  assert.notStrictEqual(h.verdict, 'new', JSON.stringify(h));
-  assert.ok(h.notCompared >= 1, JSON.stringify(h));
+  assert.deepStrictEqual([h.verdict, h.why, h.notCompared], ['unknown', 'history_not_compared', 1], JSON.stringify(h));
 });
 
 // (its own list of another attempt says nothing of the attempt GitHub lists now; and a held job is
@@ -756,8 +755,38 @@ test('a success\'s own list: of another attempt it is not compared; a job it hol
     const alone = [run(3, 30, [lint()], {conclusion}), run(2, 20, [lint()], {conclusion: 'success'})];
     await go(world({runs: alone}), {runId: '2'}, root);
     const {output} = await go(world({runs: alone}), {runId: '3'}, root);
-    assert.notStrictEqual(byName(output).lint.verdict, 'new', `${conclusion}: ${JSON.stringify(byName(output).lint)}`);
+    const h = byName(output).lint;
+    assert.deepStrictEqual([h.verdict, h.why, h.notCompared], ['unknown', 'history_not_compared', 1], `${conclusion}: ${JSON.stringify(h)}`);
   }
+});
+
+// (the review: a triaged success learns nothing from another success's own list that doesn't hold the job --
+// "not held" is "did not fail", not "passed", as a skipped job; and a cache that can't be read leaves flaky unknown)
+test('a triaged success is never flaky on another success whose own list doesn\'t hold the job', async() => {
+  const root = tmp();
+  const runs = [run(3, 30, [job('test', FAIL('t one'))], {conclusion: 'success'}), run(2, 20, [job('lint', FMT)], {conclusion: 'success'}), run(1, 10, [job('test', FAIL('t one'))])];
+  // (run 2 triaged by run_id while a success: its own list holds lint only)
+  await go(world({runs}), {runId: '2'}, root);
+  const h = byName((await go(world({runs}), {runId: '3'}, root)).output).test;
+  assert.notStrictEqual(h.verdict, 'flaky', JSON.stringify(h));
+  assert.ok(h.notCompared >= 1, JSON.stringify(h));
+});
+
+test('an unplaced success\'s own list of another attempt is not compared, as a placed one isn\'t', async() => {
+  const lint = () => job('lint', FMT);
+  const root = tmp();
+  const runs = [run(3, 30, [job('test', FAIL('t one'))]), run(2, 20, [lint()], {conclusion: 'success'})];
+  await attempted(world({runs}), {2: 1}, root, {runId: '2'});
+  const ctx = makeCtx(world({runs}));
+  const call = ctx.call;
+  ctx.call = async(address, i) => {
+    const o = await call(address, i);
+    if (/githubService\.listRuns$/.test(address)) for (const r of o.output.runs) { r.attempt = r.runId === '2' ? 2 : 1; delete r.workflowId; if (r.runId === '2') r.workflow = ''; }
+    return o;
+  };
+  const output = await triage({repo: 'acme/widgets', runId: '3', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: root});
+  const h = byName(output).test;
+  assert.deepStrictEqual([h.verdict, h.why, h.notCompared], ['unknown', 'history_not_compared', 1], JSON.stringify(h));
 });
 
 test('a window of one run: there is no other run to compare with', async() => {
