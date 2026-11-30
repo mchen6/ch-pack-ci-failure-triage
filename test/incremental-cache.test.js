@@ -78,16 +78,45 @@ test('a call cut mid-history leaves what it read cached; the next is warm and ju
 
 test('a call quicker than the interval writes the cache once, as before', async (t) => {
   const writes = watchingWrites(t);
-  await go(world({runs: runs()}), tmp());
+  // (on a clock that never moves: a stalled runner can't make it two)
+  await go(world({runs: runs()}), tmp(), {now: () => 0});
   assert.strictEqual(writes.length, 1);
 });
 
+test('mid-call writes come at most once a flushEvery, on the call\'s clock', async (t) => {
+  // (a clock moved 4 s by each GitHub call: writes only at least 15 s apart, the first 15 s after the call began)
+  let clock = 1000;
+  const gh = world({runs: runs()});
+  const ticking = (tool, args) => { clock += 4000; return gh(tool, args); };
+  ticking.seen = gh.seen;
+  const real = fs.renameSync;
+  const at = [];
+  t.mock.method(fs, 'renameSync', (from, to) => { real(from, to); if (String(to).endsWith('fingerprints.json')) at.push(clock); });
+  await go(ticking, tmp(), {now: () => clock, listAtOnce: 1});
+  const mid = at.slice(0, -1);
+  assert.ok(mid.length >= 2, `${mid.length} mid-call writes`);
+  assert.ok(mid[0] - 1000 >= 15000, String(mid[0]));
+  for (let i = 1; i < mid.length; i++) assert.ok(mid[i] - mid[i - 1] >= 15000, `${mid[i - 1]} then ${mid[i]}`);
+});
+
+test('the triaged run, re-run, is in no write but the last', async (t) => {
+  const writes = watchingWrites(t);
+  const rerun = runs();
+  rerun[0] = {...rerun[0], attempt: 2};
+  await go(world({runs: rerun}), tmp(), {flushEvery: 0});
+  assert.ok(writes.length > 2, String(writes.length));
+  for (const w of writes.slice(0, -1)) assert.strictEqual(w.runs['30'], undefined, 'the triaged run written mid-call');
+  assert.ok(writes[writes.length - 1].runs['30'] != null);
+});
+
 test('with mid-call writes, the answer and the final cache are those of one write at the end', async (t) => {
+  // (a no-jobs run with no attempt number among them: its record merged once, never twice)
+  const extra = [{id: 16, conclusion: 'failure', at: at(86), jobs: [], attempt: null}];
   const once = tmp();
-  const a = await go(world({runs: runs()}), once, {flushEvery: 1e9});
+  const a = await go(world({runs: runs({}, extra)}), once, {flushEvery: 1e9});
   const writes = watchingWrites(t);
   const often = tmp();
-  const b = await go(world({runs: runs()}), often, {flushEvery: 0});
+  const b = await go(world({runs: runs({}, extra)}), often, {flushEvery: 0});
   assert.ok(writes.length > 2, String(writes.length));
   assert.deepStrictEqual(b, a);
   assert.deepStrictEqual(sorted(JSON.parse(fs.readFileSync(cacheFile(often), 'utf8'))), sorted(JSON.parse(fs.readFileSync(cacheFile(once), 'utf8'))));
