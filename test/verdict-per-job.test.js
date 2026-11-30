@@ -695,16 +695,48 @@ test('an earlier attempt\'s job never read, or read only as expired, or cached u
   await attempted(world({runs: [run(2, 20, [job('test', 'expired')]), ok(1, 10)]}), {2: 1}, expired);
   const e = byName(await attempted(world({runs: runs()}), {2: 2}, expired)).test;
   assert.deepStrictEqual([e.verdict, e.why], ['unknown', 'history_not_compared'], JSON.stringify(e));
-  // (the run's list cached under another key, or lost)
-  for (const [what, edit] of [['another key', (r) => { r.keyId = 'k-other'; }], ['lost', (r) => { r.lost = true; }]]) {
-    const root = tmp();
-    await attempted(world({runs: runs()}), {2: 1}, root);
-    const c = JSON.parse(fs.readFileSync(cacheFile(root), 'utf8'));
-    edit(c.runs['2']);
-    fs.writeFileSync(cacheFile(root), JSON.stringify(c));
-    const k = byName(await attempted(world({runs: runs()}), {2: 2}, root)).test;
-    assert.notStrictEqual(k.verdict, 'new', `${what}: ${JSON.stringify(k)}`);
+  // (the run's list cached under another, well-formed key: not compared, on every call)
+  const keyed = tmp();
+  await attempted(world({runs: runs()}), {2: 1}, keyed);
+  const c = JSON.parse(fs.readFileSync(cacheFile(keyed), 'utf8'));
+  c.runs['2'].keyId = c.runs['2'].keyId === '0badc0de' ? '0badc0df' : '0badc0de';
+  fs.writeFileSync(cacheFile(keyed), JSON.stringify(c));
+  await unknownTwice(runs, {2: 2}, keyed, 'another key');
+});
+
+// (one rule on both sides: what the cache can vouch for reads the same on the
+// call that stores the attempt and on the next)
+const sameTwice = async(make, attempts, root, want, what) => {
+  for (let call = 0; call < 2; call++) {
+    const h = byName(await attempted(world({runs: make()}), attempts, root)).test;
+    assert.deepStrictEqual([h.verdict, h.earlierAttempt], want, `${what}, call ${call + 1}: ${JSON.stringify(h)}`);
   }
+};
+test('the second identical call reads as the first: an entry with no attempt, an earlier attempt that had no failed job or passed, a lost list under the same key', async() => {
+  const runs = () => [run(2, 20, [job('test', FAIL('t one'))]), ok(1, 10)];
+  // (an old or hand-made entry with no attempt: unvouched at attempt 2, on both calls)
+  const old = tmp();
+  await attempted(world({runs: runs()}), {2: 1}, old);
+  let c = JSON.parse(fs.readFileSync(cacheFile(old), 'utf8'));
+  delete c.runs['2'].attempt;
+  fs.writeFileSync(cacheFile(old), JSON.stringify(c));
+  // (its job, gone from the list now, failed this way: a job's id doesn't change within an attempt, so it was an earlier one's)
+  await sameTwice(runs, {2: 2}, old, ['new', true], 'no attempt');
+  // (attempt 1 failed before any job ran: a seen attempt with no failed job, so attempt 2 is compared)
+  const nojobs = tmp();
+  await attempted(world({runs: [run(2, 20, []), ok(1, 10)]}), {2: 1}, nojobs);
+  await sameTwice(runs, {2: 2}, nojobs, ['new', undefined], 'after a no-job attempt');
+  // (run 2 first seen as a success at attempt 2: attempt 1 was never seen, so a failure at attempt 3 is not compared)
+  const passed = tmp();
+  await attempted(world({runs: [ok(2, 20), run(3, 30, [job('lint', FAIL('t lint'))]), ok(1, 10)]}), {2: 2}, passed, {runId: '3'});
+  await unknownTwice(runs, {2: 3}, passed, 'first seen passing at 2');
+  // (a lost list under the same key that knows the same failure: new, with earlierAttempt)
+  const lost = tmp();
+  await attempted(world({runs: runs()}), {2: 1}, lost);
+  c = JSON.parse(fs.readFileSync(cacheFile(lost), 'utf8'));
+  c.runs['2'].lost = true;
+  fs.writeFileSync(cacheFile(lost), JSON.stringify(c));
+  await sameTwice(runs, {2: 2}, lost, ['new', true], 'lost, same key');
 });
 
 test('a window of one run: there is no other run to compare with', async() => {
