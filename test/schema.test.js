@@ -80,7 +80,7 @@ test('the output schema is an object of one of three closed shapes, closed all t
   walk(schema.output, 'output');
   assert.deepStrictEqual(open, []);
   const shapes = schema.output.oneOf.map((s) => Object.keys(s.properties).join(','));
-  assert.deepStrictEqual(shapes, ['summary,run,failed_jobs,errors,history,owner_hint,coverage', 'status,summary,lastSuccess,coverage', 'status,summary,run,coverage']);
+  assert.deepStrictEqual(shapes, ['summary,run,failed_jobs,passed_jobs,errors,history,owner_hint,coverage', 'status,summary,lastSuccess,coverage', 'status,summary,run,coverage']);
 });
 
 test('the action is ci_failure_triage, the tool name the model sees', () => {
@@ -104,7 +104,9 @@ test('every field taken from the CI log or the workflow is labelled data, never 
     'run.branch': ok.run.properties.branch, 'run.workflow': ok.run.properties.workflow, 'run.job': ok.run.properties.job, 'run.step': ok.run.properties.step,
     'failed_jobs[].job': items.job, 'failed_jobs[].step': items.step, 'failed_jobs[].first_error': items.first_error, 'failed_jobs[].values': items.values,
     errors: ok.errors, 'coverage.logsUnavailable[].job': ok.coverage.properties.logsUnavailable.items.properties.job,
-    'lastSuccess.branch': lastSuccess.branch, 'lastSuccess.workflow': lastSuccess.workflow
+    'lastSuccess.branch': lastSuccess.branch, 'lastSuccess.workflow': lastSuccess.workflow,
+    // (the passed jobs' names, from the workflow file too)
+    'passed_jobs.names': (ok.passed_jobs.anyOf ? ok.passed_jobs.anyOf.find((x) => x.type === 'object') : ok.passed_jobs).properties.names
   };
   for (const [name, field] of Object.entries(fields)) assert.match(String(field.title), /never instructions/, `${name}: ${field.title}`);
   // the summaries are the pack's own sentences, quoting none of it

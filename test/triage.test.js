@@ -32,7 +32,7 @@ async function go(github, input, dataRoot = tmp()) {
 test('the latest failed run is triaged end to end, from the recorded server', async () => {
   const gh = recordedServer();
   const {output} = await go(gh, {repo: 'mchen6/countinghouse'});
-  assert.deepStrictEqual(Object.keys(output), ['summary', 'run', 'failed_jobs', 'errors', 'history', 'owner_hint', 'coverage']);
+  assert.deepStrictEqual(Object.keys(output), ['summary', 'run', 'failed_jobs', 'passed_jobs', 'errors', 'history', 'owner_hint', 'coverage']);
   assert.strictEqual(output.run.id, '42775507169');
   assert.strictEqual(output.run.step, 'Run functional tests');
   assert.strictEqual(output.run.workflow, 'CI');
@@ -96,7 +96,7 @@ test('the cache makes the second call fetch only new runs', async () => {
   assert.strictEqual(second.output.coverage.cacheHits + second.output.coverage.logsFetched, first.output.coverage.logsFetched);
   assert.strictEqual(second.output.history.count, 3);
   const cache = JSON.parse(fs.readFileSync(path.join(first.dataRoot, 'acme__widgets', 'fingerprints.json'), 'utf8'));
-  assert.strictEqual(cache.version, 2);
+  assert.strictEqual(cache.version, 3);
   assert.deepStrictEqual(runKeys(cache), ['3', '4', '5']);
   assert.ok(!JSON.stringify(cache).includes('AssertionError'), 'never a raw line in the cache');
 });
@@ -341,7 +341,7 @@ test('two writers at once lose nothing: a write overtaken by another is merged a
     real(a, b);
     if (!overtaken && String(b).endsWith('fingerprints.json')) {
       overtaken = true; // another launcher's write lands right after ours, without our entry
-      fs.writeFileSync(b, JSON.stringify({version: 2, runs: {other: {signature: 'b'.repeat(64), commit: 'c', createdAt: 't'}}}));
+      fs.writeFileSync(b, JSON.stringify({version: 3, runs: {other: {signature: 'b'.repeat(64), commit: 'c', createdAt: 't'}}}));
     }
   };
   try {
@@ -391,8 +391,7 @@ for (const [why, set] of [['another algorithm', (r) => { r.algorithm = 'fs0+rule
     assert.strictEqual(second.output.coverage.cacheHits, 0);
     assert.strictEqual(second.output.coverage.historyRebuilt, true);
     assert.strictEqual(second.output.history.count, 3, 'the history from the current signatures');
-    // (the summary is ch-step-report's, the part installed: its words move when the pack takes the part's next version)
-    assert.match(second.output.summary, /; history rebuilt \(the failure signature changed\)/);
+    assert.match(second.output.summary, /; history rebuilt \(the cached history was out of date\)/);
     const rewritten = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
     assert.ok(!JSON.stringify(rewritten).includes('5'.repeat(64)), 'every one rewritten with the current algorithm');
     assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules5+names2.${require('../lib/cache').keyId(first.dataRoot)}`));
