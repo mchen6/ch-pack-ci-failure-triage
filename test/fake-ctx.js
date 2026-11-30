@@ -46,18 +46,24 @@ require('node:test').after(() => {
 // as the runtime gives them); settingRequired answers the runtime's claim.
 // validateHops: false runs a part's handler on any input, for a test of the
 // part's own refusals (which the runtime's input check would otherwise answer first)
-function makeCtx(github, {settings = {}, validateHops = true} = {}) {
+// usage: true gives the ctx a usage() as the runtime meters a call: the remote
+// calls finished so far, started and settled, in its sentence
+function makeCtx(github, {settings = {}, validateHops = true, usage = false} = {}) {
   const calls = [];
+  const remote = {started: 0, finished: 0};
   const partCtx = {
     error,
     call: async (address, args) => {
       const m = /^remote:github\/(.+)$/.exec(address);
       if (m == null) throw new Error(`fake ctx: a part called ${address}`);
-      return github(m[1], args);
+      remote.started += 1;
+      try { return await github(m[1], args); } finally { remote.finished += 1; }
     }
   };
   return {
     calls,
+    remote,
+    ...(usage ? {usage: async () => ({calls: remote.finished, sentence: `read 0 B in ${remote.finished} calls to github`})} : {}),
     error,
     settings: Object.freeze({__proto__: null, ...settings}),
     // as the runtime answers it (lib/handler-ctx.js: SETTING_REQUIRED, the
