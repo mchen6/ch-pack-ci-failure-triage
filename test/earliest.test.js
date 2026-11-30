@@ -91,7 +91,7 @@ test('several jobs', async() => {
   assert.match(await go([ok(2), two()], '1'), /Compared by job name over the last 2 counted runs, of which this is the earliest: 2 new;/);
   assert.ok(!(await go([{...two(), id: 2, at: '2026-11-10T00:02:00Z'}, ok(1)], '2')).includes('earliest'));
   const alone = await go([two()], '1');
-  assert.match(alone, /Compared by job name over the last counted run: 2 /);
+  assert.match(alone, /There is no other counted run to compare them with: 2 /);
   assert.ok(!alone.includes('earliest'), alone);
 });
 

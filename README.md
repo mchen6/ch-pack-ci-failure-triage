@@ -102,8 +102,10 @@ three shapes). The triage result has exactly these fields:
     run on the commit it failed on passed; see each job's evidence)" when they
     differ, and "(see each job's evidence)" when the rules differ.
   - `verdict` is `new`, `flaky`, `recurring` or `unknown`:
-    - `new`: this job's failure is in no other run compared in the window, and
-      no failure after it went unread.
+    - `new`: this job's failure is in no other counted run compared in the
+      window, and no failure after it went unread. With no other counted run,
+      every failure reads new: the summary says there is no other run to
+      compare it with.
     - `flaky`: the same failure is on a commit that also passed in the window
       (a re-run that passed counts), or on one branch it alternated with
       passing runs at least twice (failed, passed, failed), even when a fix
@@ -125,7 +127,8 @@ three shapes). The triage result has exactly these fields:
     attempt's jobs, within max_logs): when that attempt didn't fail the same
     job, the run is compared; when it did, the run stays not compared unless
     an earlier call read that job's log. A run that did not pass and whose
-    workflow can't be told counts as not compared, so it never makes a failure new.
+    workflow, or whose event, can't be told counts as not compared, so it
+    never makes a failure new.
 - **`passed_jobs`:** the run's jobs that passed: `{attempt, count, names}`,
   how many in all, each name once (the first 50), and the attempt they were
   read at. Absent when the jobs listing doesn't say them. Their names come
@@ -308,6 +311,11 @@ A failure that happened before can still read as `new` in these cases:
   signature, so the same failure under a renamed step reads as `new`.
 
 A verdict can also be steered or misread:
+
+- A fork's pull-request runs, left out of the verdict, still fill places
+  among the runs the pack reads (the last 100), so many of them can push the
+  repository's own runs out of the window, and a recurring or flaky failure
+  can then read new.
 
 - Only runs started from the repository itself count toward new, recurring
   or flaky: pushes, schedules, manual runs, merge queues, releases and
