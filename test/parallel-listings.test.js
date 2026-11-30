@@ -107,15 +107,22 @@ test('a history log refused for a rate limit stops every further GitHub call too
     ? (gh.seen.push({tool, args}), refused(`failed to get job logs: GET https://github.invalid/repos/acme/widgets/actions/jobs/280/logs: 429 Too Many Requests []`))
     : gh(tool, args));
   limited.seen = gh.seen;
-  const {output} = await go(limited, {});
-  const i = gh.seen.findIndex((s) => s.tool === 'get_job_logs' && String(s.args.job_id) === '280');
-  assert.ok(i > 0);
-  assert.deepStrictEqual(gh.seen.slice(i + 1).map((s) => s.tool), [], 'nothing asked of GitHub after it');
-  assert.strictEqual(output.coverage.capHit, true);
-  // what was read stands (run 29 failed the same way: the signature has no
-  // numbers), and every run left counts as not compared: never "new"
-  const h = output.failed_jobs[0].history;
-  assert.deepStrictEqual([h.verdict, h.count, h.notCompared], ['recurring', 2, 10]);
+  // (one at a time, nothing after it; a few at a time, only the log reads
+  // started with it, at most three, finish -- R-pack1-reads-at-once)
+  for (const listAtOnce of [1, 4]) {
+    gh.seen.length = 0;
+    const {output} = await go(limited, {}, {listAtOnce});
+    const i = gh.seen.findIndex((s) => s.tool === 'get_job_logs' && String(s.args.job_id) === '280');
+    assert.ok(i > 0);
+    const after = gh.seen.slice(i + 1).map((s) => s.tool);
+    if (listAtOnce === 1) assert.deepStrictEqual(after, [], 'nothing asked of GitHub after it');
+    else assert.ok(after.length <= 3 && after.every((t) => t === 'get_job_logs'), JSON.stringify(after));
+    assert.strictEqual(output.coverage.capHit, true);
+    // what was read stands (run 29 failed the same way: the signature has no
+    // numbers), and every run left counts as not compared: never "new"
+    const h = output.failed_jobs[0].history;
+    assert.deepStrictEqual([h.verdict, h.count, h.notCompared], ['recurring', 2, 10], String(listAtOnce));
+  }
 });
 
 test('a listing the remote does not answer (REMOTE_TIMEOUT, REMOTE_UNREACHABLE) counts its run as not compared, as GitHub\'s refusal does', async () => {
@@ -186,11 +193,19 @@ test('a rate limit met reading the owner hint\'s commits gives the hint\'s state
   const gh = world({runs: [run(30, 'failure', 100, {jobs: [job(300, FAIL(1))]}), run(29, 'failure', 99, {jobs: [job(290, FAIL(1))]})]});
   const limited = async (tool, args) => (tool === 'list_commits' ? (gh.seen.push({tool, args}), refused('failed to list commits: GET https://github.invalid/repos/acme/widgets/commits: 429 Too Many Requests []')) : gh(tool, args));
   limited.seen = gh.seen;
-  const {output} = await go(limited, {});
-  assert.strictEqual(gh.seen.filter((s) => s.tool === 'list_commits').length, 1, 'one commit asked for, none after the limit');
-  assert.deepStrictEqual(output.owner_hint, {logins: [], why: ["No owner hint: GitHub answered reading a commit's author with a rate limit, so the hint would be incomplete."]});
-  assert.strictEqual(output.coverage.capHit, false);
-  assert.ok(!output.summary.includes('a limit was reached'), output.summary);
+  // (one at a time, one commit asked for and none after the limit; a few at a
+  // time, the same answer, with at most three more already under way)
+  for (const listAtOnce of [1, 4]) {
+    gh.seen.length = 0;
+    const {output} = await go(limited, {}, {listAtOnce});
+    const asked = gh.seen.filter((s) => s.tool === 'list_commits').length;
+    // (a few at a time: the two commits started together, before the limit answered -- never one after it)
+    if (listAtOnce === 1) assert.strictEqual(asked, 1, 'one commit asked for, none after the limit');
+    else assert.strictEqual(asked, 2, String(asked));
+    assert.deepStrictEqual(output.owner_hint, {logins: [], why: ["No owner hint: GitHub answered reading a commit's author with a rate limit, so the hint would be incomplete."]});
+    assert.strictEqual(output.coverage.capHit, false);
+    assert.ok(!output.summary.includes('a limit was reached'), output.summary);
+  }
 });
 
 test('a commit read the runtime refuses is said in owner_hint, never a silent gap; the access module\'s own refusals keep the best effort', async () => {
@@ -205,10 +220,15 @@ test('a commit read the runtime refuses is said in owner_hint, never a silent ga
     return {n, wrap};
   };
   for (const code of ['VALIDATION_TIMEOUT', 'RUNTIME_BUSY']) {
-    const {n, wrap} = counting(() => new CountinghouseError(code));
-    const {output} = await go(two(), {}, {wrap});
-    assert.deepStrictEqual(output.owner_hint, {logins: [], why: [`No owner hint: reading a commit's author was refused by the runtime (${code}), so the hint would be incomplete.`]}, code);
-    assert.deepStrictEqual(n, {reads: 1, hints: 0}, `${code}: no read after it, and no hint asked for`);
+    // (one at a time: no read after it; a few at a time, the same answer, and at
+    // most three more reads, all started before it was known -- R-pack1-reads-at-once)
+    for (const listAtOnce of [1, 4]) {
+      const {n, wrap} = counting(() => new CountinghouseError(code));
+      const {output} = await go(two(), {}, {wrap, listAtOnce});
+      assert.deepStrictEqual(output.owner_hint, {logins: [], why: [`No owner hint: reading a commit's author was refused by the runtime (${code}), so the hint would be incomplete.`]}, code);
+      if (listAtOnce === 1) assert.deepStrictEqual(n, {reads: 1, hints: 0}, `${code}: no read after it, and no hint asked for`);
+      else assert.deepStrictEqual(n, {reads: 2, hints: 0}, `${code}: the two commits started together, none after it`);
+    }
   }
   // (the access module's own: a commit not there, or one it refuses as
   // input, is no login, as before; the other commits are still read)

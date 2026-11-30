@@ -43,7 +43,7 @@ async function withRoot(fn) {
 }
 
 test('the README says the pack does the reading, within the default limits', () => {
-  assert.ok(README.includes('One call does the GitHub reading the model would otherwise do itself (the recent runs, their failed jobs and their logs, within the default limits, with one more listing of the runs when a finished run lists no job, and fewer once the pack\'s cache knows the window\'s runs)'));
+  assert.ok(README.includes('One call does the GitHub reading the model would otherwise do itself (the recent runs, their failed jobs and their logs, within the default limits, with one more listing of the runs when a finished run lists no job, and fewer once the pack\'s cache knows the window\'s runs; when a rate limit or a refusal stops the reads, up to 3 calls already under way still finish and are counted)'));
 });
 
 test('the ordinary path: 48 calls cold, then fewer once the cache knows the window\'s runs', async () => withRoot(async (dataRoot) => {
