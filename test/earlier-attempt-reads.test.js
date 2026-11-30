@@ -142,3 +142,30 @@ test('each case, twice: same way new+earlierAttempt; another way new; passed new
   const at3 = {...picked, attempt: 3, earlier: [{attempt: 1, jobs: failedAt1(OTHER)[0].jobs}, {attempt: 2, passed: [JOB]}]};
   await twice([at3, ...others], ['unknown', undefined], 'attempt 3');
 });
+
+// From /code-review medium on the earlier-attempt reads.
+// (a stale listing -- the cache has the run at a later attempt than GitHub lists now -- reads no attempt before, so
+// the older list is never remembered over the newer record; it is not compared, as #52 says it)
+test('a stale listing reads no attempt before and is not compared: the newer record kept', async () => {
+  const dataRoot = root();
+  const at1 = failedAt1(OTHER);
+  const at3 = {...picked, attempt: 3, earlier: [...at1, {attempt: 2, jobs: [{id: 82, name: JOB, step: STEP, log: runnerLog(STEP, OTHER)}]}]};
+  await ask(world({runs: [at3, ...others]}), dataRoot);
+  const gh = world({runs: [pickedAt2(at1), ...others]});
+  const stale = await ask(gh, dataRoot);
+  assert.ok(!allListings(gh).some((s) => s.args.resource_id === '9'), 'no attempt of run 9 read');
+  assert.deepStrictEqual([h(stale).verdict, h(stale).why], ['unknown', 'earlier_attempt_not_compared']);
+});
+
+// (a re-run whose attempt before the cache lists, from a call that triaged another run, but whose job of the triaged
+// name was never read: that log is read, within max_logs, so the answer stands on evidence, not unknown at every call)
+test('the attempt before listed in the cache with its job\'s log never read: the log is read, and the answer is on evidence', async () => {
+  const dataRoot = root();
+  const other = {id: 10, conclusion: 'failure', at: '2026-11-08T12:00:00Z', jobs: [{id: 101, name: 'lint', step: 'Lint', log: runnerLog('Lint', ['Error: lint failed'])}]};
+  const nine = {id: 9, conclusion: 'failure', at: '2026-11-07T12:54:54Z', attempt: 1, jobs: [{id: 81, name: JOB, step: STEP, log: runnerLog(STEP, SAME)}]};
+  await triage({repo: 'acme/widgets', runId: '10', window: 50, maxLogs: 20, ownerHint: false}, makeCtx(world({runs: [other, nine, ...others]})), {dataRoot});
+  const gh = world({runs: [other, pickedAt2(failedAt1(SAME)), ...others]});
+  const out = await ask(gh, dataRoot);
+  assert.ok(gh.seen.some((s) => s.tool === 'get_job_logs' && s.args.job_id === 81), 'attempt 1\'s log read');
+  assert.deepStrictEqual([h(out).verdict, h(out).earlierAttempt], ['new', true]);
+});
