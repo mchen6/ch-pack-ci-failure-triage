@@ -225,7 +225,7 @@
                               ]
                             },
                             "notCompared": {
-                              "title": "how many other runs in the window could not be compared: their job of this name could not be read or has no usable signature, or their jobs were not or could not be listed, or they did not pass and their workflow can't be told, or an earlier attempt of theirs was not read",
+                              "title": "how many other runs in the window could not be compared: their job of this name could not be read or has no usable signature, or their jobs were not or could not be listed, or they did not pass and their workflow, or the event that started them, can't be told, or an earlier attempt of theirs was not read",
                               "type": "integer",
                               "minimum": 0
                             },
@@ -578,6 +578,16 @@
                     "type": "integer",
                     "minimum": 0
                   },
+                  "runsLeftOut": {
+                    "title": "how many listed runs of the target's workflow, or whose workflow can't be told, were left out of the comparison because the event that started them is one the pack doesn't count (any named event but a push, a schedule, a manual run, a merge queue, a release or a repository dispatch); they count neither for nor against the verdict",
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "runsUnplaced": {
+                    "title": "how many listed runs might be this workflow's but couldn't be placed, because their workflow or the event that started them can't be told; they're never compared, and if one of them didn't pass, a failure that would read new reads 'can't be told' instead",
+                    "type": "integer",
+                    "minimum": 0
+                  },
                   "failedRuns": {
                     "type": "integer",
                     "minimum": 0
@@ -634,6 +644,8 @@
                 },
                 "required": [
                   "runsListed",
+                  "runsLeftOut",
+                  "runsUnplaced",
                   "failedRuns",
                   "logsFetched",
                   "logsExpired",
@@ -837,6 +849,16 @@
                     "type": "integer",
                     "minimum": 0
                   },
+                  "runsLeftOut": {
+                    "title": "how many listed runs of the target's workflow, or whose workflow can't be told, were left out of the comparison because the event that started them is one the pack doesn't count (any named event but a push, a schedule, a manual run, a merge queue, a release or a repository dispatch); they count neither for nor against the verdict",
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "runsUnplaced": {
+                    "title": "how many listed runs might be this workflow's but couldn't be placed, because their workflow or the event that started them can't be told; they're never compared, and if one of them didn't pass, a failure that would read new reads 'can't be told' instead",
+                    "type": "integer",
+                    "minimum": 0
+                  },
                   "failedRuns": {
                     "type": "integer",
                     "minimum": 0
@@ -890,6 +912,8 @@
                 },
                 "required": [
                   "runsListed",
+                  "runsLeftOut",
+                  "runsUnplaced",
                   "failedRuns",
                   "logsFetched",
                   "logsExpired",

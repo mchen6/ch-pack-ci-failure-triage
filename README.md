@@ -102,8 +102,10 @@ three shapes). The triage result has exactly these fields:
     run on the commit it failed on passed; see each job's evidence)" when they
     differ, and "(see each job's evidence)" when the rules differ.
   - `verdict` is `new`, `flaky`, `recurring` or `unknown`:
-    - `new`: this job's failure is in no other run compared in the window, and
-      no failure after it went unread.
+    - `new`: this job's failure is in no other counted run compared in the
+      window, and no failure after it went unread. With no other counted run,
+      every failure reads new: the summary says there is no other counted run
+      to compare it with.
     - `flaky`: the same failure is on a commit that also passed in the window
       (a re-run that passed counts), or on one branch it alternated with
       passing runs at least twice (failed, passed, failed), even when a fix
@@ -125,7 +127,8 @@ three shapes). The triage result has exactly these fields:
     attempt's jobs, within max_logs): when that attempt didn't fail the same
     job, the run is compared; when it did, the run stays not compared unless
     an earlier call read that job's log. A run that did not pass and whose
-    workflow can't be told counts as not compared, so it never makes a failure new.
+    workflow, or whose event, can't be told counts as not compared, so it
+    never makes a failure new.
 - **`passed_jobs`:** the run's jobs that passed: `{attempt, count, names}`,
   how many in all, each name once (the first 50), and the attempt they were
   read at. Absent when the jobs listing doesn't say them. Their names come
@@ -159,8 +162,11 @@ three shapes). The triage result has exactly these fields:
 - **`owner_hint`:** `{logins, why}`, at most three GitHub logins with one
   reason each, or `null`; or no logins and one reason, when the runtime refused
   reading a commit's author.
-- **`coverage`:** `{runsListed, failedRuns, logsFetched, logsExpired,
-  logsTruncated, logsUnavailable, cacheHits, capHit, historyRebuilt}`.
+- **`coverage`:** `{runsListed, runsLeftOut, runsUnplaced, failedRuns, logsFetched,
+  logsExpired, logsTruncated, logsUnavailable, cacheHits, capHit, historyRebuilt}`.
+  - `runsUnplaced` counts the listed runs that might be this workflow's but
+    couldn't be placed, because their workflow or the event that started them
+    can't be told.
   - `logsUnavailable` is a list of `{runId, job}`.
   - `capHit` says the history was not read in full: max_logs was reached, 50
     logs or job lists could not be had, or GitHub answered with a rate limit,
@@ -309,10 +315,21 @@ A failure that happened before can still read as `new` in these cases:
 
 A verdict can also be steered or misread:
 
-- Any run in the window counts, whatever its branch, including one from a
-  fork's pull request. So a run that fails the same way can make a failure
-  read as `recurring`, and a run that passes on the same commit, or between
-  two failures on one branch, can make it read as `flaky`.
+- A fork's pull-request runs, left out of the verdict, still fill places
+  among the runs the pack reads (the last `window` runs, 50 by default, at
+  most 100), so many of them can push the repository's own runs out of the
+  window, and a recurring or flaky failure can then read new.
+
+- Only runs started from the repository itself count toward new, recurring
+  or flaky: pushes, schedules, manual runs, merge queues, releases and
+  repository dispatches; merge-queue runs count, since a maintainer queued
+  their code. Pull-request runs are left out, the repository's own
+  included, because GitHub's list of runs doesn't say whether a pull request
+  came from a fork; the answer's coverage counts them. So a failure seen so far
+  only in pull requests reads new until it fails the same way on a push. A
+  workflow started only by other events has no history the pack counts, so
+  each of its failures reads new; coverage.runsLeftOut says how many runs were
+  left out.
 - A passing run counts as a pass for every job of that name, even a job it
   skipped, so a failure can read as `flaky` next to a run that never ran that
   job.

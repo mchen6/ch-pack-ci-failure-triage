@@ -69,7 +69,7 @@ test('a triaged run with neither id nor name: its own window, never "new" and ne
     assert.strictEqual(output.history, null);
     assert.match(output.summary, /whether it is new could not be told: its history could not be compared/);
     assert.strictEqual(h.notCompared, 0, 'no run is known to be its');
-    assert.doesNotMatch(output.summary, /no other run to compare it with/);
+    assert.doesNotMatch(output.summary, /no other (counted )?run to compare it with/);
   }
 });
 
@@ -78,8 +78,8 @@ test('another run that cannot be placed and did not pass: never matched, and the
     const output = await go([run(2, CI), run(1, {workflow: ''}, {conclusion})], {runId: '2'});
     const h = output.failed_jobs[0].history;
     assert.deepStrictEqual([h.verdict, h.why, h.notCompared, h.runIds, output.coverage.runsListed], ['unknown', 'history_not_compared', 1, ['2'], 1], String(conclusion));
-    // (beside the one run of its window: never "in the last run")
-    assert.match(output.summary, /could not be told: 1 other run in the last 2 runs could not be compared/);
+    // (beside the one run of its window: never "in the last counted run")
+    assert.match(output.summary, /could not be told: 1 other run in the last 2 counted runs could not be compared/);
   }
 });
 
@@ -124,7 +124,7 @@ test('several runs that cannot be placed are each counted', async() => {
   const output = await go([run(4, CI), run(3, {workflow: ''}), run(2, {workflow: ''}, {conclusion: 'cancelled'}), run(1, {workflow: ''}, {conclusion: 'success'})]);
   const h = output.failed_jobs[0].history;
   assert.deepStrictEqual([h.verdict, h.notCompared], ['unknown', 2]);
-  assert.match(output.summary, /could not be told: 2 other runs in the last 4 runs could not be compared/);
+  assert.match(output.summary, /could not be told: 2 other runs in the last 4 counted runs could not be compared/);
 });
 
 test('several failed jobs: a run that cannot be placed keeps none of them "new"', async() => {
