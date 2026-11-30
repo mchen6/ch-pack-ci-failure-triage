@@ -27,7 +27,7 @@ test('one new job in the oldest run compared', async() => {
 test('not in a run that has an older one, nor when it is the only one', async() => {
   assert.ok(!(await go([ok(3), run(2, [job('test', FAIL('t one'))]), ok(1)], '2')).includes('earliest'));
   const alone = await go([run(1, [job('test', FAIL('t one'))])], '1');
-  assert.match(alone, /there is no other run to compare it with/);
+  assert.match(alone, /there is no other counted run to compare it with/);
   assert.ok(!alone.includes('earliest'));
 });
 

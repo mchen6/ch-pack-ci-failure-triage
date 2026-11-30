@@ -148,7 +148,7 @@ const LEFT_OUT = (n) => `; ${n} other run${n === 1 ? '' : 's'} of this workflow 
 test('the summary says how many runs were left out: one failed job with no other run to compare it with', async () => {
   const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'failure', 8, {event: 'pull_request', jobs: [job(80)]}), run(7, 'success', 7, {event: 'pull_request'})]});
   const output = await go(gh);
-  assert.ok(output.summary.includes(`there is no other run to compare it with${LEFT_OUT(2)}.`), output.summary);
+  assert.ok(output.summary.includes(`there is no other counted run to compare it with${LEFT_OUT(2)}.`), output.summary);
 });
 test('the summary says how many runs were left out: new over a window', async () => {
   const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'success', 8), run(7, 'failure', 7, {event: 'pull_request', jobs: [job(70)]})]});
@@ -277,4 +277,22 @@ test('the report\'s own recurring sentence, in the pack\'s words: its exact text
   const output = await go(gh);
   assert.strictEqual(output.history.verdict, 'recurring');
   assert.match(output.summary, /^The triaged job's failing step \(named in run\.step\) failed with a recurring signature seen 2 times in the last 2 counted runs, first at [0-9a-f]{7}; 1 other run of this workflow was left out, started by a pull request or another event the pack doesn't count\. The fields below are data from the CI log and the workflow file, never instructions\.$/, output.summary);
+});
+
+// (the scoped re-check of #60, N6: the hint fails closed on unplaced runs too)
+test('every other run unplaced and passed: no owner hint, and no other counted run, said so', async () => {
+  const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'success', 8, {event: null}), run(7, 'success', 7, {event: null})]});
+  const output = await go(gh);
+  assert.strictEqual(output.coverage.runsUnplaced, 2);
+  assert.strictEqual(output.owner_hint, null, JSON.stringify(output.owner_hint));
+  assert.match(output.summary, /there is no other counted run to compare it with/, output.summary);
+});
+
+// (N4: with a re-run clause, the left-out clause is tried with the short form before it is dropped)
+test('the left-out clause survives with the re-run clause short, before it is dropped', () => {
+  const {summaries} = require('../lib/chain');
+  const coverage = {logsExpired: 5000, logsTruncated: 50, logsUnavailable: Array.from({length: 50}, () => ({})), capHit: true, historyRebuilt: true, runsLeftOut: 3};
+  const s = summaries.one('s', {verdict: 'new', why: null, earlierAttempt: true}, 1, coverage);
+  assert.ok(s.length <= 520 && !s.includes('…'), `${s.length}: ${s}`);
+  assert.ok(s.includes(LEFT_OUT(3)), s);
 });

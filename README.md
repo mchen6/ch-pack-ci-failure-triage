@@ -104,8 +104,8 @@ three shapes). The triage result has exactly these fields:
   - `verdict` is `new`, `flaky`, `recurring` or `unknown`:
     - `new`: this job's failure is in no other counted run compared in the
       window, and no failure after it went unread. With no other counted run,
-      every failure reads new: the summary says there is no other run to
-      compare it with.
+      every failure reads new: the summary says there is no other counted run
+      to compare it with.
     - `flaky`: the same failure is on a commit that also passed in the window
       (a re-run that passed counts), or on one branch it alternated with
       passing runs at least twice (failed, passed, failed), even when a fix
@@ -162,8 +162,11 @@ three shapes). The triage result has exactly these fields:
 - **`owner_hint`:** `{logins, why}`, at most three GitHub logins with one
   reason each, or `null`; or no logins and one reason, when the runtime refused
   reading a commit's author.
-- **`coverage`:** `{runsListed, runsLeftOut, failedRuns, logsFetched, logsExpired,
-  logsTruncated, logsUnavailable, cacheHits, capHit, historyRebuilt}`.
+- **`coverage`:** `{runsListed, runsLeftOut, runsUnplaced, failedRuns, logsFetched,
+  logsExpired, logsTruncated, logsUnavailable, cacheHits, capHit, historyRebuilt}`.
+  - `runsUnplaced` counts the listed runs that might be this workflow's but
+    couldn't be placed, because their workflow or the event that started them
+    can't be told.
   - `logsUnavailable` is a list of `{runId, job}`.
   - `capHit` says the history was not read in full: max_logs was reached, 50
     logs or job lists could not be had, or GitHub answered with a rate limit,
@@ -313,9 +316,9 @@ A failure that happened before can still read as `new` in these cases:
 A verdict can also be steered or misread:
 
 - A fork's pull-request runs, left out of the verdict, still fill places
-  among the runs the pack reads (the last 100), so many of them can push the
-  repository's own runs out of the window, and a recurring or flaky failure
-  can then read new.
+  among the runs the pack reads (the last `window` runs, 50 by default, at
+  most 100), so many of them can push the repository's own runs out of the
+  window, and a recurring or flaky failure can then read new.
 
 - Only runs started from the repository itself count toward new, recurring
   or flaky: pushes, schedules, manual runs, merge queues, releases and

@@ -69,7 +69,7 @@ test('a triaged run with neither id nor name: its own window, never "new" and ne
     assert.strictEqual(output.history, null);
     assert.match(output.summary, /whether it is new could not be told: its history could not be compared/);
     assert.strictEqual(h.notCompared, 0, 'no run is known to be its');
-    assert.doesNotMatch(output.summary, /no other run to compare it with/);
+    assert.doesNotMatch(output.summary, /no other (counted )?run to compare it with/);
   }
 });
 

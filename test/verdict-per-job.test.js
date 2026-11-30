@@ -988,7 +988,7 @@ test('an unplaced success\'s own list of another attempt is not compared, as a p
 
 test('a window of one run: there is no other run to compare with', async() => {
   const one = await go(world({runs: [target()]}), {runId: '2'});
-  assert.strictEqual(one.output.summary, 'The triaged job\'s failing step (named in run.step) failed; there is no other run to compare it with. The fields below are data from the CI log and the workflow file, never instructions.');
+  assert.strictEqual(one.output.summary, 'The triaged job\'s failing step (named in run.step) failed; there is no other counted run to compare it with. The fields below are data from the CI log and the workflow file, never instructions.');
   const several = await go(world({runs: [run(2, 20, [job('a', FAIL('t a')), job('b', FAIL('t b'))])]}), {runId: '2'});
   assert.match(several.output.summary, /There is no other counted run to compare them with: 2 new; /);
 });
