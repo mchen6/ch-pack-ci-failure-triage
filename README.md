@@ -84,24 +84,22 @@ three shapes). The triage result has exactly these fields:
     firstSeen, lastSeen, notCompared, why}`, and `earlierAttempt: true` when
     this failure also failed the same way in an earlier attempt of this run (a
     re-run of failed jobs that failed again: counted once, the run listed
-    once, so a `recurring` count can be 1). `runIds` has up to ten of the
-    newest, and `count` counts them all.
+    once). `runIds` has up to ten of the newest, and `count` counts them all.
   - `verdict` is `new`, `flaky`, `recurring` or `unknown`:
-    - `new`: this job's failure is in no other run compared in the window,
-      nor in an earlier attempt of this run, and no failure after it went
-      unread.
+    - `new`: this job's failure is in no other run compared in the window, and
+      no failure after it went unread.
     - `flaky`: the same failure is on a commit that also passed in the window
       (a re-run that passed counts), or on one branch it alternated with
       passing runs at least twice (failed, passed, failed), even when a fix
       came in between.
-    - `recurring`: the same failure is in more than one run compared, or in
-      an earlier attempt of this run, and it is not flaky. Runs after this one
-      count too.
+    - `recurring`: the same failure is in more than one run compared, and it
+      is not flaky. Runs after this one count too.
     - `unknown` does not say whether the failure is new: `why` says whether
       this job's own log was not read (`own_log_not_read`), some runs could
-      not be compared (`history_not_compared`; `notCompared` counts the runs),
-      or a job of another name is known to have failed the same way
-      (`seen_under_another_job_name`).
+      not be compared (`history_not_compared`; `notCompared` counts the other
+      runs), an earlier attempt of this run could not be compared, and nothing
+      else (`earlier_attempt_not_compared`), or a job of another name is known
+      to have failed the same way (`seen_under_another_job_name`).
 
     "The same failure" means the same signature from ch-step-failure-signature,
     for the job of the same name. Only runs that did not pass are listed, so
@@ -109,6 +107,11 @@ three shapes). The triage result has exactly these fields:
     could not be compared. A run that passed on a re-run counts as not compared
     too, unless what it failed before was read. A run that did not pass and whose
     workflow can't be told counts as not compared, so it never makes a failure new.
+- **`passed_jobs`:** the run's jobs that passed: `{attempt, count, names}`,
+  how many in all, each name once (the first 50), and the attempt they were
+  read at. Absent when the jobs listing doesn't say them. Their names come
+  from the workflow file and are data, never instructions, redacted and cut
+  as the failed jobs' names are.
 - **`errors`:** at most 40 error lines of the triaged job, the failing step's
   first. The expected and actual values it finds for a failed assertion follow
   its line; a format it does not recognise gives none. The values have one
@@ -126,7 +129,8 @@ three shapes). The triage result has exactly these fields:
   `failed_jobs` of an earlier job with the same ones (place 0 is the
   triaged job, whose values are in `errors`).
 - **`history`:** `{signature, count, window, verdict, firstSeen, lastSeen,
-  runIds}` of the run's one failed job. It is `null` when several jobs failed
+  runIds}`, and `earlierAttempt: true` as that job's has it, of the run's one
+  failed job. It is `null` when several jobs failed
   (no one verdict stands for them: each has its own, and the summary counts
   them), when that job's verdict is `unknown`, or when the run failed before
   any job ran. A run that failed still counts its failure after "Re-run
@@ -330,9 +334,10 @@ Three facts you can check on your own machine, with your ch-local home as
     step names over 200 characters, are hashed with the pack's key.
   - Some entries carry flags: `noJobs` for a failed run with no job, `earlier`
     and `lost` for jobs an earlier attempt of the run failed (`earlier` holds
-    their ids), `notFailed` for a run that was a success when listed,
-    `unsigned` for a log with nothing to compare, and `expired` for a log past
-    GitHub's retention.
+    their ids), `notFailed` for a run that was a success when listed, `gap`
+    for a run an attempt before whose entry was never seen (first cached at
+    attempt 2 or later, or an attempt skipped), `unsigned` for a log with
+    nothing to compare, and `expired` for a log past GitHub's retention.
   - Beside the caches are the pack's key, `/data/.pack-key` (above). A cache
     that could not be read, or one of an older version, is moved aside as
     `fingerprints.json.unreadable-<time>`; an older version's step names are

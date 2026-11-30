@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {makeCtx} = require('./fake-ctx');
+const {makeCtx, hopViolations} = require('./fake-ctx');
 const {recordedServer, world, runnerLog, sha} = require('./github');
 const {triage} = require('../lib/chain');
 
@@ -32,7 +32,7 @@ async function go(github, input, dataRoot = tmp()) {
 test('the latest failed run is triaged end to end, from the recorded server', async () => {
   const gh = recordedServer();
   const {output} = await go(gh, {repo: 'mchen6/countinghouse'});
-  assert.deepStrictEqual(Object.keys(output), ['summary', 'run', 'failed_jobs', 'errors', 'history', 'owner_hint', 'coverage']);
+  assert.deepStrictEqual(Object.keys(output), ['summary', 'run', 'failed_jobs', 'passed_jobs', 'errors', 'history', 'owner_hint', 'coverage']);
   assert.strictEqual(output.run.id, '42775507169');
   assert.strictEqual(output.run.step, 'Run functional tests');
   assert.strictEqual(output.run.workflow, 'CI');
@@ -98,7 +98,7 @@ test('the cache makes the second call fetch only new runs', async () => {
   assert.strictEqual(second.output.coverage.cacheHits + second.output.coverage.logsFetched, first.output.coverage.logsFetched);
   assert.strictEqual(second.output.history.count, 3);
   const cache = JSON.parse(fs.readFileSync(path.join(first.dataRoot, 'acme__widgets', 'fingerprints.json'), 'utf8'));
-  assert.strictEqual(cache.version, 2);
+  assert.strictEqual(cache.version, 3);
   assert.deepStrictEqual(runKeys(cache), ['3', '4', '5']);
   assert.ok(!JSON.stringify(cache).includes('AssertionError'), 'never a raw line in the cache');
 });
@@ -343,7 +343,7 @@ test('two writers at once lose nothing: a write overtaken by another is merged a
     real(a, b);
     if (!overtaken && String(b).endsWith('fingerprints.json')) {
       overtaken = true; // another launcher's write lands right after ours, without our entry
-      fs.writeFileSync(b, JSON.stringify({version: 2, runs: {other: {signature: 'b'.repeat(64), commit: 'c', createdAt: 't'}}}));
+      fs.writeFileSync(b, JSON.stringify({version: 3, runs: {other: {signature: 'b'.repeat(64), commit: 'c', createdAt: 't'}}}));
     }
   };
   try {
@@ -393,7 +393,7 @@ for (const [why, set] of [['another algorithm', (r) => { r.algorithm = 'fs0+rule
     assert.strictEqual(second.output.coverage.cacheHits, 0);
     assert.strictEqual(second.output.coverage.historyRebuilt, true);
     assert.strictEqual(second.output.history.count, 3, 'the history from the current signatures');
-    assert.match(second.output.summary, /; history rebuilt \(the failure signature changed\)/);
+    assert.match(second.output.summary, /; history rebuilt \(the cached history was out of date\)/);
     const rewritten = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
     assert.ok(!JSON.stringify(rewritten).includes('5'.repeat(64)), 'every one rewritten with the current algorithm');
     assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules5+names2.${require('../lib/cache').keyId(first.dataRoot)}`));
@@ -1010,19 +1010,49 @@ test('a run cached with its attempt number is kept when a later list gives none,
   assert.deepStrictEqual((await listed(1, older)).sort(), ['7', '8', '9']);
   assert.deepStrictEqual(await listed(1, older), ['9']);
 });
-// (the final pass, s3 C2) a login owner-hint passes but the report refuses
-// (a bot login over 39 characters): the hint is dropped, never the call
-test('a hint the report refuses is dropped, never a failed call', async () => {
+// (the final pass, s3 C2) a login past what owner-hint's declared input takes
+// (a bot login over 39 characters): refused at the hint, by the runtime's input
+// check, and the hint is dropped, never the call
+test('a login owner-hint\'s declared input refuses: the hint is dropped, never a failed call', async () => {
   // (the report takes 39 and "[bot]" since 0.4.4: one past that)
   const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90, FAIL(1))]})], commits: {[sha(9)]: `${'a'.repeat(40)}[bot]`}});
-  const {output} = await go(gh, {});
-  assert.strictEqual(output.owner_hint, null);
-  assert.strictEqual(typeof output.summary, 'string');
+  const before = hopViolations().length;
+  try {
+    const {output} = await go(gh, {});
+    assert.strictEqual(output.owner_hint, null);
+    assert.strictEqual(typeof output.summary, 'string');
+    // (owner-hint's declared input refuses that login, as the runtime would at
+    // the hop: refused there, and dropped all the same; expected, so not a fault)
+    assert.deepStrictEqual(hopViolations().slice(before).map((v) => v.address), ['ch-step-owner-hint/ownerService.hint']);
+  } finally {
+    hopViolations().length = before;
+  }
 });
 
 // ---- the medium on the final-pass PR ----
 const withCall = (gh, wrap) => { const ctx = makeCtx(gh); const call = ctx.call; ctx.call = (address, input) => wrap(address, input, call); return ctx; };
 const goCtx = (ctx, input = {}, dataRoot = tmp()) => triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: true, ...input}, ctx, {dataRoot});
+// A hint the report's declared input refuses (here a field the report doesn't
+// take, put on it after owner-hint answered): the runtime answers
+// INPUT_DATA_VALIDATION_FAIL, and the report is asked again without the hint
+test('a hint the report\'s declared input refuses is dropped, and the report asked again without it', async () => {
+  const runs = [run(9, 'failure', 9, {jobs: [job(90, FAIL(1))]})];
+  let assembles = 0;
+  const before = hopViolations().length;
+  try {
+    const ctx = withCall(world({runs, commits: {[sha(9)]: 'octocat'}}), (a, input, call) => {
+      if (/reportService\.assemble$/.test(a)) { assembles++; if (input.ownerHint != null) return call(a, {...input, ownerHint: {...input.ownerHint, unknownToTheReport: 1}}); }
+      return call(a, input);
+    });
+    const output = await goCtx(ctx);
+    assert.strictEqual(output.owner_hint, null);
+    assert.strictEqual(assembles, 2);
+    assert.deepStrictEqual(hopViolations().slice(before).map((v) => v.address), ['ch-step-report/reportService.assemble']);
+  } finally {
+    hopViolations().length = before;
+  }
+});
+
 test('only a part\'s own refusal drops the hint; any other failure fails the call, once', async () => {
   const runs = [run(9, 'failure', 9, {jobs: [job(90, FAIL(1))]})];
   let assembles = 0;
