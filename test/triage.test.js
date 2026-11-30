@@ -391,6 +391,7 @@ for (const [why, set] of [['another algorithm', (r) => { r.algorithm = 'fs0+rule
     assert.strictEqual(second.output.coverage.cacheHits, 0);
     assert.strictEqual(second.output.coverage.historyRebuilt, true);
     assert.strictEqual(second.output.history.count, 3, 'the history from the current signatures');
+    // (the summary is ch-step-report's, the part installed: its words move when the pack takes the part's next version)
     assert.match(second.output.summary, /; history rebuilt \(the cached history was out of date\)/);
     const rewritten = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
     assert.ok(!JSON.stringify(rewritten).includes('5'.repeat(64)), 'every one rewritten with the current algorithm');
