@@ -105,7 +105,9 @@ test('no handler or lib file reaches for an error global the runtime no longer g
 // refreshed fixtures). Each case breaks one check only.
 test('each part refuses a bad input with its own INPUT_REJECTED', async () => {
   const {CountinghouseError} = require('countinghouse/lib/countinghouse-error');
-  const ctx = makeCtx(() => { throw new Error('no call'); });
+  // (the parts' own check, so the runtime's input check, which would answer
+  // these first, is off: test/hop-inputs.test.js covers that one)
+  const ctx = makeCtx(() => { throw new Error('no call'); }, {validateHops: false});
   const bad = {
     'ch-step-log-clean/cleanService.clean': {text: 1},
     'ch-step-error-patterns/patternService.extract': {steps: 'x'},
