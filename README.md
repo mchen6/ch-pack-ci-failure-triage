@@ -85,6 +85,22 @@ three shapes). The triage result has exactly these fields:
     this failure also failed the same way in an earlier attempt of this run (a
     re-run of failed jobs that failed again: counted once, the run listed
     once). `runIds` has up to ten of the newest, and `count` counts them all.
+    A `flaky` verdict carries `evidence`, the rule that made it flaky: `{rule:
+    'same-commit-passed', commit, passed: [{runId, createdAt, rerun?}]}` (the
+    commit of this job's latest failure on a commit a run passed on, not always
+    the triaged run's, and up to three runs on it that passed, nearest that
+    failure first; the passes are runs passing, not this job; `createdAt` is
+    the run's creation; `rerun` marks a failed run that passed when re-run),
+    or `{rule: 'alternated', branch, times}` (the branch, redacted and
+    screened, or null, where runs failing this way and passing runs
+    alternated). The summary says it: for one flaky job, "a run on the commit
+    it failed on (<short>) passed (run X, <date>), so the same code both passed
+    and failed this way", the date said only for a run that passed at its first
+    attempt, or that runs alternated on one branch, never naming it ("GitHub
+    named no branch for them" when it gave none); for several, "N flaky (a run on the same commit,
+    <short>, passed: run X)" when they all name the same run, "(for each, a
+    run on the commit it failed on passed; see each job's evidence)" when they
+    differ, and "(see each job's evidence)" when the rules differ.
   - `verdict` is `new`, `flaky`, `recurring` or `unknown`:
     - `new`: this job's failure is in no other run compared in the window, and
       no failure after it went unread.
