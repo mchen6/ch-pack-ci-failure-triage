@@ -130,6 +130,72 @@ test('the budget is shared: each failed job gets its turn at the history', async
   assert.strictEqual(output.coverage.capHit, true);
 });
 
+// The run's own jobs take turns at their half of the budget: one whose log
+// was signed before goes after one never signed. After an algorithm change a
+// signature from before is no longer one (it is read again), so it waits no
+// longer than a job never signed: every job still gets its turn.
+test('after an algorithm change each of the run\'s jobs still gets its turn at the budget', async () => {
+  const three = () => [job('a', FAIL('t a')), job('b', FAIL('t b')), job('c', FAIL('t c'))];
+  const jobs = three();
+  const runs = () => [run(9, 90, jobs)];
+  const dataRoot = tmp();
+  // (2 logs for the run's own jobs: its first job, and one more a call)
+  await go(world({runs: runs()}), {runId: '9', maxLogs: 4}, dataRoot);
+  await go(world({runs: runs()}), {runId: '9', maxLogs: 4}, dataRoot);
+  const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
+  const mine = Object.keys(c.runs).filter((k) => k.startsWith('9/'));
+  assert.strictEqual(mine.length, 3, 'each job signed once');
+  for (const k of mine) c.runs[k].algorithm = 'fs0';
+  fs.writeFileSync(cacheFile(dataRoot), JSON.stringify(c));
+  const fetched = [];
+  for (let call = 0; call < 2; call++) {
+    const gh = world({runs: runs()});
+    await go(gh, {runId: '9', maxLogs: 4}, dataRoot);
+    fetched.push(...gh.seen.filter((x) => x.tool === 'get_job_logs').map((x) => String(x.args.job_id)));
+  }
+  assert.ok(fetched.includes(String(jobs[2].id)), `job c was never read again after the change (read: ${fetched.join(', ')})`);
+});
+
+// (an expired log can't come back: once tried it waits as a signed one does,
+// so a job never read gets its turn; it still never counts as signed)
+test('a job whose log has expired waits behind one never read', async () => {
+  const jobs = [job('a', FAIL('t a')), job('b', 'expired'), job('c', FAIL('t c'))];
+  const runs = () => [run(9, 90, jobs)];
+  const dataRoot = tmp();
+  const fetched = [];
+  for (let call = 0; call < 2; call++) {
+    const gh = world({runs: runs()});
+    await go(gh, {runId: '9', maxLogs: 4}, dataRoot);
+    fetched.push(...gh.seen.filter((x) => x.tool === 'get_job_logs').map((x) => String(x.args.job_id)));
+  }
+  assert.ok(fetched.includes(String(jobs[2].id)), `job c was never read (read: ${fetched.join(', ')})`);
+  assert.strictEqual(fetched.filter((id) => id === String(jobs[1].id)).length, 1, 'the expired log was read again');
+});
+
+// (and when the run's first job names no algorithm: its log had nothing to
+// sign, or has expired; the order then takes the probe's)
+for (const [what, first] of [['nothing to sign', () => NOTHING], ['expired', () => 'expired']]) {
+  test(`after an algorithm change each job still gets its turn, the first job's log ${what}`, async () => {
+    const jobs = [job('a', FAIL('t a')), job('b', FAIL('t b')), job('c', FAIL('t c'))];
+    const runs = () => [run(9, 90, jobs)];
+    const dataRoot = tmp();
+    await go(world({runs: runs()}), {runId: '9', maxLogs: 4}, dataRoot);
+    await go(world({runs: runs()}), {runId: '9', maxLogs: 4}, dataRoot);
+    const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
+    for (const k of Object.keys(c.runs).filter((k) => k.startsWith('9/'))) c.runs[k].algorithm = 'fs0';
+    fs.writeFileSync(cacheFile(dataRoot), JSON.stringify(c));
+    // (from here the first job's log names no algorithm)
+    jobs[0].log = first();
+    const fetched = [];
+    for (let call = 0; call < 2; call++) {
+      const gh = world({runs: runs()});
+      await go(gh, {runId: '9', maxLogs: 4}, dataRoot);
+      fetched.push(...gh.seen.filter((x) => x.tool === 'get_job_logs').map((x) => String(x.args.job_id)));
+    }
+    assert.ok(fetched.includes(String(jobs[2].id)), `job c was never read again after the change (read: ${fetched.join(', ')})`);
+  });
+}
+
 test('many failed jobs do not spend the history\'s half of the budget', async () => {
   const many = (suffix) => Array.from({length: 12}, (_, i) => job(`leg ${i}`, FAIL(`t ${i} ${suffix}`)));
   const gh = world({runs: [run(2, 20, many('x')), run(1, 10, many('x'))]});
@@ -605,6 +671,9 @@ test('a triaged success: a match in a run that failed stands, and with no other 
   const lint = () => [job('lint', FMT)];
   const matched = await go(world({runs: [run(3, 30, lint(), {conclusion: 'success'}), ok(2, 20), run(1, 10, lint())]}), {runId: '3'});
   assert.deepStrictEqual([byName(matched.output).lint.count, byName(matched.output).lint.runIds], [2, ['1', '3']]);
+  // (and never flaky on that success: when the triaged run is a success, another success says nothing of
+  // whether this job passed there, as one that fails in every success, a continue-on-error job's, doesn't)
+  assert.deepStrictEqual([byName(matched.output).lint.verdict, byName(matched.output).lint.notCompared], ['recurring', 1]);
   const alone = await go(world({runs: [run(3, 30, lint(), {conclusion: 'success'}), run(1, 10, [job('test', FAIL('t one'))])]}), {runId: '3'});
   assert.strictEqual(byName(alone.output).lint.verdict, 'new');
 });
@@ -760,6 +829,26 @@ test('the second identical call reads as the first: an entry with no attempt, an
   fs.writeFileSync(cacheFile(lost), JSON.stringify(c));
   await sameTwice(runs, {2: 2}, lost, ['new', true], 'lost, same key');
 });
+// (nor on another success the cache knows failed before a re-run: for a triaged success, its passing
+// on that re-run says nothing of this job either; under another key, or lost, it is not compared)
+for (const [what, age] of [['failed another way before its re-run', () => {}], ['its list under another key', (c) => { c.runs['2'].keyId = 'deadbeef'; }],
+  ['its list lost', (c) => { c.runs['2'].lost = true; }]]) {
+  test(`a triaged success is never flaky on another success that ${what}`, async() => {
+    const dataRoot = tmp();
+    const lint = (id) => job('lint', FMT);
+    const other = job('lint', FAIL('t other'));
+    // (run 2 failed lint another way, and is cached so; then it passed on "Re-run jobs")
+    await go(world({runs: [run(3, 30, [lint()], {conclusion: 'success'}), run(2, 20, [other]), run(1, 10, [lint()])]}), {runId: '3'}, dataRoot);
+    const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
+    assert.ok(c.runs['2'] != null && Array.isArray(c.runs['2'].failedJobs), 'run 2\'s list is cached');
+    age(c);
+    fs.writeFileSync(cacheFile(dataRoot), JSON.stringify(c));
+    const {output} = await go(world({runs: [run(3, 30, [lint()], {conclusion: 'success'}), run(2, 20, [other], {conclusion: 'success'}), run(1, 10, [lint()])]}), {runId: '3'}, dataRoot);
+    const h = byName(output).lint;
+    assert.notStrictEqual(h.verdict, 'flaky', JSON.stringify(h));
+    assert.strictEqual(h.verdict, 'recurring');
+  });
+}
 
 test('a window of one run: there is no other run to compare with', async() => {
   const one = await go(world({runs: [target()]}), {runId: '2'});
