@@ -43,7 +43,7 @@ test('the latest failed run is triaged end to end, from the recorded server', as
   // the recorded run failed in three jobs: all listed, all read (0.3.0)
   // (of the workflow's 39 listed runs, the 12 pushes count beside the triaged
   // pull request's own; its 26 other pull-request runs are left out by event)
-  assert.match(output.summary, /^3 jobs failed; the pack cannot tell which ones gate the run\. Compared by job name over the last 13 runs: 3 could not be told;/);
+  assert.match(output.summary, /^3 jobs failed; the pack cannot tell which ones gate the run\. Compared by job name over the last 13 counted runs: 3 could not be told;/);
   assert.strictEqual(output.failed_jobs.length, 3);
   assert.deepStrictEqual(output.coverage, {runsListed: 13, runsLeftOut: 26, failedRuns: 1, logsFetched: 3, logsExpired: 0, logsTruncated: 0, logsUnavailable: [], cacheHits: 0, capHit: false, historyRebuilt: false});
   // The recorded logs are synthetic (no raw line is kept), so they hold no error line;
@@ -323,7 +323,7 @@ test('the history window is the runs considered, not the runs listed', async () 
   const runs = [run(9, 'failure', 9, {jobs: [job(90, FAIL(1))]}), run(8, 'success', 8, {workflow: 'pages build and deployment'}), run(7, 'failure', 7, {jobs: [job(70, FAIL(2))]})];
   const {output} = await go(world({runs}), {});
   assert.strictEqual(output.history.window, 2);
-  assert.match(output.summary, /in the last 2 runs/);
+  assert.match(output.summary, /in the last 2 counted runs/);
 });
 
 test('a run that timed out, or failed to start, is a failed run', async () => {

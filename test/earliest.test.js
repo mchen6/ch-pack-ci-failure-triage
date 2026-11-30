@@ -21,7 +21,7 @@ const go = async(runs, runId, {input = {}, wrap = (ctx) => ctx, dataRoot = fs.mk
   {dataRoot})).summary;
 
 test('one new job in the oldest run compared', async() => {
-  assert.match(await go([ok(3), ok(2), run(1, [job('test', FAIL('t one'))])], '1'), /no job of this name did in the last 3 runs, of which this is the earliest\. The fields/);
+  assert.match(await go([ok(3), ok(2), run(1, [job('test', FAIL('t one'))])], '1'), /no job of this name did in the last 3 counted runs, of which this is the earliest\. The fields/);
 });
 
 test('not in a run that has an older one, nor when it is the only one', async() => {
@@ -34,7 +34,7 @@ test('not in a run that has an older one, nor when it is the only one', async() 
 // (with one other run in the sentence, "this" could be read as that one)
 test('never in the sentence for one job that could not be told', async() => {
   const summary = await go([run(2, [job('test', 'expired')]), run(1, [job('test', FAIL('t one'))])], '1');
-  assert.match(summary, /could not be told: 1 other run in the last 2 runs could not be compared/);
+  assert.match(summary, /could not be told: 1 other run in the last 2 counted runs could not be compared/);
   assert.ok(!summary.includes('earliest'), summary);
   // (nor when it is given what the other two take)
   const {summaries} = require('../lib/chain');
@@ -88,10 +88,10 @@ test('whatever the order of the list', async() => {
 
 test('several jobs', async() => {
   const two = () => run(1, [job('test', FAIL('t one')), job('lint', FAIL('t lint'))]);
-  assert.match(await go([ok(2), two()], '1'), /Compared by job name over the last 2 runs, of which this is the earliest: 2 new;/);
+  assert.match(await go([ok(2), two()], '1'), /Compared by job name over the last 2 counted runs, of which this is the earliest: 2 new;/);
   assert.ok(!(await go([{...two(), id: 2, at: '2026-11-10T00:02:00Z'}, ok(1)], '2')).includes('earliest'));
   const alone = await go([two()], '1');
-  assert.match(alone, /Compared by job name over the last run: 2 /);
+  assert.match(alone, /Compared by job name over the last counted run: 2 /);
   assert.ok(!alone.includes('earliest'), alone);
 });
 
@@ -107,7 +107,7 @@ test('not beside a job of another name that failed the same way, nor in the repo
   const runs = [run(2, [job('lint', FAIL('t one'))]), run(1, [job('test', FAIL('t one'))])];
   await go(runs, '2', {dataRoot});
   const elsewhere = await go(runs, '1', {dataRoot});
-  assert.match(elsewhere, /in the last 2 runs, but a job of another name failed the same way in 1 of them/);
+  assert.match(elsewhere, /in the last 2 counted runs, but a job of another name failed the same way in 1 of them/);
   assert.ok(!elsewhere.includes('earliest'), elsewhere);
   const recurring = await go([run(2, [job('test', FAIL('t one'))]), run(1, [job('test', FAIL('t one'))])], '1');
   assert.ok(!recurring.includes('earliest'), recurring);

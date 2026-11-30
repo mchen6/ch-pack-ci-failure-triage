@@ -296,7 +296,10 @@ A verdict can also be steered or misread:
   their code. Pull-request runs are left out, the repository's own
   included, because GitHub's list of runs doesn't say whether a pull request
   came from a fork; the answer's coverage counts them. So a failure seen so far
-  only in pull requests reads new until it fails the same way on a push.
+  only in pull requests reads new until it fails the same way on a push. A
+  workflow started only by other events has no history the pack counts, so
+  each of its failures reads new; coverage.runsLeftOut says how many runs were
+  left out.
 - A passing run counts as a pass for every job of that name, even a job it
   skipped, so a failure can read as `flaky` next to a run that never ran that
   job.

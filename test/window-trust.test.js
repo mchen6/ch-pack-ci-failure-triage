@@ -139,7 +139,7 @@ test('a run whose workflow can\'t be told, started by a pull request, does not m
 // The summary says when runs were left out, after its window part, in every
 // summary that names the window: new, can't be told, several jobs, and "no
 // other run to compare it with". Never when none was.
-const LEFT_OUT = (n) => `; ${n} other run${n === 1 ? '' : 's'} of this workflow ${n === 1 ? 'was' : 'were'} left out, started by a pull request or another event a fork can start`;
+const LEFT_OUT = (n) => `; ${n} other run${n === 1 ? '' : 's'} of this workflow ${n === 1 ? 'was' : 'were'} left out, started by a pull request or another event the pack doesn't count`;
 test('the summary says how many runs were left out: one failed job with no other run to compare it with', async () => {
   const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'failure', 8, {event: 'pull_request', jobs: [job(80)]}), run(7, 'success', 7, {event: 'pull_request'})]});
   const output = await go(gh);
@@ -193,4 +193,19 @@ test('an event that is no event name comes through the access part as none, and 
   const output = await go(gh);
   assert.strictEqual(output.failed_jobs[0].history.why, 'history_not_compared', output.summary);
   assert.strictEqual(output.coverage.runsLeftOut, 0);
+});
+
+// The window, named in a summary, is the counted runs: true whether or not
+// the left-out clause survives a cut at the summary's bound
+test('every summary that names the window calls it the counted runs', async () => {
+  const outs = [
+    await go(world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'success', 8), run(7, 'success', 7)]})),
+    await go(world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'failure', 8, {jobs: [job(80)]}), run(7, 'success', 7)]})),
+    await go(world({runs: [run(9, 'failure', 9, {jobs: [job(90), job(91, {name: 'lint'})]}), run(8, 'success', 8)]})),
+    await go(world({runs: [run(9, 'failure', 9, {sha: 'a'.repeat(40), jobs: [job(90)]}), run(8, 'success', 8, {sha: 'a'.repeat(40)})]}))
+  ];
+  for (const o of outs) {
+    assert.match(o.summary, /the last (\d+ )?counted runs?\b/, o.summary);
+    assert.doesNotMatch(o.summary, /the last (\d+ )?runs?\b/, o.summary);
+  }
 });

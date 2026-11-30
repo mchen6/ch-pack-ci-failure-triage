@@ -476,7 +476,7 @@
                     "minimum": 0
                   },
                   "runsLeftOut": {
-                    "title": "how many listed runs of this workflow were left out of the history, because the event that started them can bring in code from outside the repository (a pull request, from a fork or not, or an event other than a push, a schedule, a manual run, a merge queue, a release or a repository dispatch); they count neither for nor against the verdict",
+                    "title": "how many listed runs of the target's workflow were left out of the comparison because of the event that started them: anything but a push, a schedule, a manual run, a merge queue, a release or a repository dispatch; they count neither for nor against the verdict",
                     "type": "integer",
                     "minimum": 0
                   },
@@ -741,7 +741,7 @@
                     "minimum": 0
                   },
                   "runsLeftOut": {
-                    "title": "how many listed runs of this workflow were left out of the history, because the event that started them can bring in code from outside the repository (a pull request, from a fork or not, or an event other than a push, a schedule, a manual run, a merge queue, a release or a repository dispatch); they count neither for nor against the verdict",
+                    "title": "how many listed runs of the target's workflow were left out of the comparison because of the event that started them: anything but a push, a schedule, a manual run, a merge queue, a release or a repository dispatch; they count neither for nor against the verdict",
                     "type": "integer",
                     "minimum": 0
                   },
