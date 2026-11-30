@@ -1521,3 +1521,28 @@ test('a gap kept without attempt numbers does not stick once a numbered attempt 
   assert.strictEqual(numbered.gap, undefined, JSON.stringify(numbered));
   assert.strictEqual(unseenBefore(numbered, 2), false);
 });
+
+test('the confirming listRuns refused: the runs it would confirm are not compared, said in coverage, and the target is not remembered', async() => {
+  const dataRoot = tmp();
+  const gh = world({runs: [run(2, 20, []), run(1, 10, [])]});
+  const ctx = makeCtx(gh);
+  const call = ctx.call;
+  let n = 0;
+  ctx.call = async(a, i) => {
+    if (/githubService\.listRuns$/.test(a) && ++n === 2) { const {CountinghouseError} = require('countinghouse/lib/countinghouse-error'); throw CountinghouseError.module('REMOTE_FAILED', 'refused'); }
+    return call(a, i);
+  };
+  const output = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot});
+  assert.ok(output.coverage.logsUnavailable.some((u) => u.runId === '1'), JSON.stringify(output.coverage));
+  // (no cache written at all is nothing remembered too)
+  const c = fs.existsSync(cacheFile(dataRoot)) ? JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8')) : {runs: {}};
+  assert.ok(c.runs['2'] === undefined && c.runs['1'] === undefined, JSON.stringify(Object.keys(c.runs)));
+});
+
+test('the triaged run that lists no job: another conclusion at the same attempt is not remembered; another attempt is a re-run', async() => {
+  const root = tmp();
+  await racing(world({runs: [run(2, 20, [], {conclusion: 'startup_failure'}), ok(1, 10)]}), root, {again: {2: {attempt: 1, conclusion: 'failure'}}});
+  assert.strictEqual(fs.existsSync(cacheFile(root)) ? JSON.parse(fs.readFileSync(cacheFile(root), 'utf8')).runs['2'] : undefined, undefined);
+  const {output} = await racing(world({runs: [run(2, 20, []), ok(1, 10)]}), tmp(), {again: {2: {attempt: 2, conclusion: 'failure'}}});
+  assert.deepStrictEqual([output.status, output.run], ['rerun-in-progress', {id: '2', attempt: 2}]);
+});
