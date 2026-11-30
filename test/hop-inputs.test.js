@@ -19,11 +19,14 @@ test('a hop input the part\'s schema refuses is answered INPUT_DATA_VALIDATION_F
   const input = reportInput();
   input.coverage.runsLeftOut = 1;
   const before = hopViolations().length;
-  await assert.rejects(ctx.call('ch-step-report/reportService.assemble', input), (err) => err.code === 'INPUT_DATA_VALIDATION_FAIL' && /runsLeftOut/.test(err.message));
-  const seen = hopViolations().slice(before);
-  assert.strictEqual(seen.length, 1);
-  assert.strictEqual(seen[0].address, 'ch-step-report/reportService.assemble');
-  hopViolations().length = before;   // (expected here: not a fault of this file)
+  try {
+    await assert.rejects(ctx.call('ch-step-report/reportService.assemble', input), (err) => err.code === 'INPUT_DATA_VALIDATION_FAIL' && /runsLeftOut/.test(err.message));
+    const seen = hopViolations().slice(before);
+    assert.strictEqual(seen.length, 1);
+    assert.strictEqual(seen[0].address, 'ch-step-report/reportService.assemble');
+  } finally {
+    hopViolations().length = before;   // (expected here: not a fault of this file)
+  }
 });
 
 test('a hop input the part\'s schema accepts runs the part as before', async () => {

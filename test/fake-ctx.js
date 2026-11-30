@@ -16,19 +16,24 @@ const error = (code, message, details) => CountinghouseError.module(code, messag
 // Each failure is also recorded, and a file whose code made one fails at its
 // end, even where the pack caught the refusal: an input a part doesn't accept
 // would refuse every such call in production.
-const Ajv2020 = require('ajv/dist/2020');
-const ajv = new Ajv2020({strict: false, allErrors: true});
+// (the runtime's own validator, lib/validator.js's createSchemaValidator: its
+// options, formats and base64 check; an action that declares no input is not
+// checked, as the runtime does not check it, service.js validateActionCall)
+const ajv = require('countinghouse/lib/validator').createSchemaValidator();
 const validators = new Map();
 function inputValidator(part, service, action) {
   const key = `${part}/${service}.${action}`;
   if (!validators.has(key)) {
     const schema = require(path.join(PARTS, part, 'schema.json'));
     const declared = schema[service] && schema[service][action] && schema[service][action].input;
-    if (declared == null) throw new Error(`fake ctx: ${key} declares no input`);
-    validators.set(key, ajv.compile(declared));
+    validators.set(key, declared == null ? null : ajv.compile(declared));
   }
   return validators.get(key);
 }
+// (a hop's input crosses as v8-serialized bytes, lib/hop-input.js: the part is
+// checked and run on that copy, never the pack's own object)
+const v8 = require('node:v8');
+const crossed = (input) => v8.deserialize(v8.serialize(input));
 const violations = [];
 const hopViolations = () => violations;
 require('node:test').after(() => {
@@ -70,6 +75,7 @@ function makeCtx(github, {settings = {}, validateHops = true} = {}) {
       calls.push(address);
       const m = /^(ch-[a-z-]+)\/(\w+)\.(\w+)$/.exec(address);
       if (m == null) throw new Error(`fake ctx: not an address: ${address}`);
+      if (validateHops) input = crossed(input);
       const valid = validateHops ? inputValidator(m[1], m[2], m[3]) : null;
       if (valid != null && !valid(input)) {
         // (each error with what it names: an extra property, a missing one, a type)
