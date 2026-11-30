@@ -37,7 +37,7 @@ function runnerLog(step, lines, exitCode = 1) {
 
 const sha = (n) => n.toString(16).padStart(40, '0');
 
-// runs: [{id, conclusion, workflow?, workflowId? (a number), attempt?, branch?, at, sha?, jobs?: [{id, name, step, log: string | 'expired' | 'unavailable', truncate?}]}]
+// runs: [{id, conclusion, workflow?, workflowId? (a number), attempt?, branch?, at, sha?, jobs?: [{id, name, step, log: string | 'expired' | 'unavailable', truncate?}], passed?: [name]}]
 // commits: {sha: login | null}
 function world({runs, commits = {}}) {
   const template = recorded('list_workflow_runs');
@@ -61,8 +61,12 @@ function world({runs, commits = {}}) {
     if (tool === 'actions_list' && args.method === 'list_workflow_jobs') {
       const run = runs.find((r) => String(r.id) === args.resource_id);
       // (each job at the run's attempt, when the run has one, as GitHub lists a run's latest attempt)
-      const jobs = (run.jobs || []).map((j) => ({...jobTemplate, id: j.id, run_id: run.id, ...(run.attempt === undefined ? {} : {run_attempt: run.attempt}), name: j.name, conclusion: 'failure',
-        steps: [{name: 'Set up job', status: 'completed', conclusion: 'success', number: 1}, {name: j.step, status: 'completed', conclusion: 'failure', number: 2}]}));
+      const at = run.attempt === undefined ? {} : {run_attempt: run.attempt};
+      const jobs = (run.jobs || []).map((j) => ({...jobTemplate, id: j.id, run_id: run.id, ...at, name: j.name, conclusion: 'failure',
+        steps: [{name: 'Set up job', status: 'completed', conclusion: 'success', number: 1}, {name: j.step, status: 'completed', conclusion: 'failure', number: 2}]}))
+        // (a run's jobs that passed, by name, listed after its failed ones)
+        .concat((run.passed || []).map((name, n) => ({...jobTemplate, id: Number(`${run.id}9${n}`), run_id: run.id, ...at, name, conclusion: 'success',
+          steps: [{name: 'Set up job', status: 'completed', conclusion: 'success', number: 1}]})));
       return text({jobs: {total_count: jobs.length, jobs}});
     }
     if (tool === 'get_job_logs') {

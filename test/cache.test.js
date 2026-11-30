@@ -11,7 +11,7 @@ const {readCache, writeCache} = require('../lib/cache');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ch-triage-'));
 const fileOf = (root) => path.join(root, 'acme__widgets', 'fingerprints.json');
-const seed = (root, runs) => { fs.mkdirSync(path.dirname(fileOf(root)), {recursive: true}); fs.writeFileSync(fileOf(root), JSON.stringify({version: 2, runs})); };
+const seed = (root, runs) => { fs.mkdirSync(path.dirname(fileOf(root)), {recursive: true}); fs.writeFileSync(fileOf(root), JSON.stringify({version: 3, runs})); };
 
 test('a raw step is hashed through writeCache\'s merge, never by a read: another writer\'s entries survive', () => {
   const root = tmp();
