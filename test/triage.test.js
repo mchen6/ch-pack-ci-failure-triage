@@ -981,15 +981,15 @@ test('a cached failure that passed on re-run is still counted: the next failure 
 // while its attempt is confirmed the same. With no attempt number to confirm
 // it (GitHub gives one on every run), it is listed again: a no-jobs record is
 // never evidence of an attempt, and one unconfirmed could be a re-run queued.
-for (const attempt of [undefined, 1]) test(`a failed run with no jobs is listed once, then cached on a confirmed attempt (${attempt === undefined ? 'no attempt number: listed again' : 'attempt 1'})`, async () => {
+for (const attempt of [null, 1]) test(`a failed run with no jobs is listed once, then cached on a confirmed attempt (${attempt === null ? 'no attempt number: listed again' : 'attempt 1'})`, async () => {
   const dataRoot = tmp();
   const runs = [run(9, 'failure', 9, {attempt, jobs: [job(90, FAIL(1))]}), run(8, 'failure', 8, {attempt, jobs: []})];
   await go(world({runs}), {}, dataRoot);
   const again = world({runs});
   const {output} = await go(again, {}, dataRoot);
   const listed = again.seen.filter((s) => s.tool === 'actions_list' && s.args.method === 'list_workflow_jobs').map((s) => s.args.resource_id);
-  assert.deepStrictEqual(listed.sort(), attempt === undefined ? ['8', '9'] : ['9']);
-  assert.strictEqual(output.coverage.cacheHits, attempt === undefined ? 0 : 1);
+  assert.deepStrictEqual(listed.sort(), attempt === null ? ['8', '9'] : ['9']);
+  assert.strictEqual(output.coverage.cacheHits, attempt === null ? 0 : 1);
 });
 test('a run cached with its attempt number is kept when a later list gives none, and read again when it gives another', async () => {
   const dataRoot = tmp();
@@ -1002,14 +1002,14 @@ test('a run cached with its attempt number is kept when a later list gives none,
   await listed(1);
   assert.deepStrictEqual(await listed(1), ['9']);
   // (a later list with no attempt number: run 8's no-jobs record can't be confirmed, so it is listed again)
-  assert.deepStrictEqual((await listed(undefined)).sort(), ['8', '9']);
+  assert.deepStrictEqual((await listed(null)).sort(), ['8', '9']);
   // (that listing's record has no number to confirm, so the next list with one reads run 8 once more, then keeps it)
   assert.deepStrictEqual((await listed(1)).sort(), ['8', '9']);
   assert.deepStrictEqual(await listed(1), ['9']);
   assert.deepStrictEqual((await listed(2)).sort(), ['7', '8', '9']);
   // a cache from before lists had attempt numbers, then a list that has them: read again once, then kept
   const older = tmp();
-  await listed(undefined, older);
+  await listed(null, older);
   assert.deepStrictEqual((await listed(1, older)).sort(), ['7', '8', '9']);
   assert.deepStrictEqual(await listed(1, older), ['9']);
 });

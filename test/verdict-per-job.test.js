@@ -903,7 +903,10 @@ const withAttempts = async(gh, dataRoot, {listed = {}, jobs = {}, input = {}} = 
     if (/githubService\.failedJobs$/.test(a) && (o.output.attempt !== undefined || jobs[i.runId] !== undefined)) o.output.attempt = jobs[i.runId] || 1;
     return o;
   };
-  return triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false, ...input}, ctx, {dataRoot});
+  const output = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false, ...input}, ctx, {dataRoot});
+  // (every answer held to the declared output, a rerun-in-progress one too)
+  assert.ok(validOutput(output), JSON.stringify(validOutput.errors));
+  return output;
 };
 
 // (listed again within a call, to read a job's log: of another attempt, kept for nothing and not compared)
@@ -927,7 +930,7 @@ test('a run listed again within a call, of another attempt than the one listed, 
 test('a run whose jobs, as listed, are of another attempt than the one listed is kept for nothing and not compared', async() => {
   const dataRoot = tmp();
   const first = await withAttempts(world({runs: [target(), run(1, 10, [job('lint', FAIL('t lint'))])]}), dataRoot, {listed: {1: 1}, jobs: {1: 2}});
-  assert.strictEqual(byName(first).test.notCompared, 1, 'not compared in the call it raced');
+  assert.deepStrictEqual([byName(first).test.verdict, byName(first).test.notCompared], ['unknown', 1], 'not compared in the call it raced');
   const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
   assert.strictEqual(c.runs['1'], undefined, 'not cached');
   // (then run 1 passed at attempt 2: what attempt 1 failed was never read)
@@ -970,18 +973,20 @@ test('twenty startup failures, once cached, no longer keep an older failure from
 // (a no-jobs record with no attempt to confirm it is listed again; and the
 // triaged run's own no-jobs record at any attempt is not compared)
 test('a no-jobs record is trusted only on a confirmed attempt; the triaged run\'s own is never evidence', async() => {
-  const runs = (one) => [target(), run(1, 10, one)];
+  // (no attempt numbers from listRuns: attempt null)
+  const runs = (one) => [{...target(), attempt: null}, run(1, 10, one, {attempt: null})];
   // (no attempt numbers: run 1 recorded with no jobs, then it failed test the same way)
   const root = tmp();
   await go(world({runs: runs([])}), {}, root);
   const again = world({runs: runs([job('test', FAIL('t one'))])});
   const {output} = await go(again, {}, root);
   assert.ok(again.seen.some((x) => x.tool === 'actions_list' && x.args.method === 'list_workflow_jobs' && String(x.args.resource_id) === '1'), 'run 1 was not listed again');
-  assert.strictEqual(byName(output).test.verdict, 'recurring');
+  // (with no attempt number from listRuns, a listing that says its attempt is not known to be that run's: not compared, never a match passed off as one)
+  assert.deepStrictEqual([byName(output).test.verdict, byName(output).test.notCompared], ['unknown', 1]);
   // (the triaged run's own no-jobs record, no attempt numbers: its failure now is not compared)
   const own = tmp();
-  await go(world({runs: [run(2, 20, []), ok(1, 10)]}), {}, own);
-  const h = byName((await go(world({runs: [run(2, 20, [job('test', FAIL('t one'))]), ok(1, 10)]}), {}, own)).output).test;
+  await go(world({runs: [run(2, 20, [], {attempt: null}), ok(1, 10, {attempt: null})]}), {}, own);
+  const h = byName((await go(world({runs: [run(2, 20, [job('test', FAIL('t one'))], {attempt: null}), ok(1, 10, {attempt: null})]}), {}, own)).output).test;
   assert.strictEqual(h.verdict, 'unknown', JSON.stringify(h));
 });
 
@@ -1276,7 +1281,8 @@ test('a success at a later attempt whose attempt before it the cache knows is co
 
 test('a record with no attempt number is no record of the attempt before', async() => {
   const dataRoot = tmp();
-  await go(world({runs: [target(), run(1, 10, [job('lint', FAIL('t lint'))])]}), {runId: '2'}, dataRoot);
+  // (no attempt number from listRuns: attempt null)
+  await go(world({runs: [{...target(), attempt: null}, run(1, 10, [job('lint', FAIL('t lint'))], {attempt: null})]}), {runId: '2'}, dataRoot);
   const output = await attempted(world({runs: [target(), ok(1, 10)]}), {1: 2}, dataRoot);
   assert.deepStrictEqual([byName(output).test.verdict, byName(output).test.notCompared], ['unknown', 1]);
 });
@@ -1397,7 +1403,8 @@ test('a triaged run listed at attempt 2 whose jobs are not listed yet is answere
 
 test('a finished attempt 2 with no job (a startup failure) is triaged, not answered as still running', async() => {
   const output = await withAttempts(world({runs: [run(2, 20, [], {conclusion: 'startup_failure'}), ok(1, 10)]}), tmp(), {listed: {2: 2}});
-  assert.notStrictEqual(output.status, 'rerun-in-progress', output.summary);
+  assert.strictEqual(output.status, undefined, output.summary);
+  assert.ok(output.summary.startsWith('The run failed before any job ran (an invalid workflow file or a startup failure)'), output.summary);
 });
 
 // (the chain hands the runs it listed to the cache's write: they are kept however many newer runs the cache holds)
@@ -1415,4 +1422,71 @@ test('a write keeps the runs this call listed, even past the cache\'s newest run
   const after = JSON.parse(fs.readFileSync(cacheFile(root), 'utf8')).runs;
   for (const id of ['2', '3']) assert.ok(after[id] != null, `listed run ${id} was pruned`);
   assert.ok(Object.keys(after).filter((k) => /^\d+$/.test(k)).length <= KEEP_RUNS + 3, 'the rest pruned to the newest');
+});
+
+// (the Fable review of the race stack: a failed run that lists no job is confirmed by one more listRuns
+// -- at most one per triage -- and judged by it: changed, it is not compared nor remembered, and the target
+// answers rerun-in-progress; confirmed, a startup failure is evidence as before)
+const racing = async(gh, dataRoot, {listed = {}, again = {}, input = {}} = {}) => {
+  const ctx = makeCtx(gh);
+  const call = ctx.call;
+  let listings = 0;
+  ctx.call = async(a, i) => {
+    const o = await call(a, i);
+    if (/githubService\.listRuns$/.test(a)) {
+      listings += 1;
+      const set = listings === 1 ? listed : again;
+      for (const r of o.output.runs) {
+        const s = set[r.runId];
+        r.attempt = s != null && s.attempt != null ? s.attempt : 1;
+        if (s != null && 'conclusion' in s) r.conclusion = s.conclusion;
+      }
+    }
+    if (/githubService\.failedJobs$/.test(a) && o.output.attempt !== undefined) o.output.attempt = 1;
+    return o;
+  };
+  const output = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false, ...input}, ctx, {dataRoot});
+  assert.ok(validOutput(output), JSON.stringify(validOutput.errors));
+  return {output, listings: () => listings};
+};
+
+test('another failed run that lists no job, re-run meanwhile: not compared and not remembered in that call, nor the next', async() => {
+  const dataRoot = tmp();
+  const {output, listings} = await racing(world({runs: [target(), run(1, 10, [job('test', FAIL('t one'))].slice(0, 0))]}), dataRoot,
+    {again: {1: {attempt: 2, conclusion: null}}});
+  const h = byName(output).test;
+  assert.deepStrictEqual([h.verdict, h.notCompared], ['unknown', 1], JSON.stringify(h));
+  assert.strictEqual(listings(), 2);
+  assert.strictEqual(JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8')).runs['1'], undefined, 'not remembered');
+  // (call 2: run 1 passed at attempt 2; what attempt 1 failed was never read)
+  const next = await attempted(world({runs: [target(), ok(1, 10)]}), {1: 2}, dataRoot);
+  assert.deepStrictEqual([byName(next).test.verdict, byName(next).test.notCompared], ['unknown', 1]);
+});
+
+test('the triaged run that lists no job, re-run meanwhile: rerun-in-progress, and its answer matches the declared output', async() => {
+  const {output} = await racing(world({runs: [run(2, 20, []), ok(1, 10)]}), tmp(), {again: {2: {attempt: 2, conclusion: null}}});
+  assert.deepStrictEqual([output.status, output.run], ['rerun-in-progress', {id: '2', attempt: 2}]);
+  assert.ok(output.summary.startsWith('Run 2 is being re-run (attempt 2 started after it was listed); ask again once it finishes.'), output.summary);
+});
+
+test('two failed runs that list no job cost one confirming listRuns, not two; confirmed, a startup failure is read as before', async() => {
+  const {output, listings} = await racing(world({runs: [target(), run(4, 15, []), run(1, 10, [])]}), tmp());
+  assert.strictEqual(listings(), 2);
+  assert.strictEqual(byName(output).test.verdict, 'new', JSON.stringify(byName(output).test));
+  // (none listing no job: no extra call)
+  const plain = await racing(world({runs: [target(), ok(1, 10)]}), tmp());
+  assert.strictEqual(plain.listings(), 1);
+});
+
+test('a cache signed under error-patterns\' rules 5 is rebuilt once under rules 6, and said', async() => {
+  const dataRoot = tmp();
+  const runs = () => [target(), run(1, 10, [job('test', FAIL('t one'))])];
+  await go(world({runs: runs()}), {}, dataRoot);
+  const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
+  for (const [k, e] of Object.entries(c.runs)) if (k.includes('/') && typeof e.algorithm === 'string') e.algorithm = e.algorithm.replace('rules6', 'rules5');
+  fs.writeFileSync(cacheFile(dataRoot), JSON.stringify(c));
+  const {output} = await go(world({runs: runs()}), {}, dataRoot);
+  assert.strictEqual(output.coverage.historyRebuilt, true);
+  const again = await go(world({runs: runs()}), {}, dataRoot);
+  assert.strictEqual(again.output.coverage.historyRebuilt, false, 'rebuilt once');
 });

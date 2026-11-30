@@ -43,7 +43,7 @@ async function withRoot(fn) {
 }
 
 test('the README says the pack does the reading, within the default limits', () => {
-  assert.ok(README.includes('One call does the GitHub reading the model would otherwise do itself (the recent runs, their failed jobs and their logs, within the default limits, and fewer once the pack\'s cache knows the window\'s runs)'));
+  assert.ok(README.includes('One call does the GitHub reading the model would otherwise do itself (the recent runs, their failed jobs and their logs: at most 48 calls with the default limits, plus one when a failed run lists no job, and fewer once the pack\'s cache knows the window\'s runs)'));
 });
 
 test('the ordinary path: 48 calls cold, then fewer once the cache knows the window\'s runs', async () => withRoot(async (dataRoot) => {
@@ -92,4 +92,10 @@ test('a run of more than 100 jobs is listed a page at a time: more calls than th
   assert.strictEqual(pages % 2, 0, 'two pages a run');
   assert.ok(n > 48, `${n} calls`);
   assert.strictEqual(n, 63, `${n} calls, ${pages} of them pages`);
+}));
+
+test('a failed run that lists no job costs one more listing of the runs, once a call however many there are', async () => withRoot(async (dataRoot) => {
+  const gh = world({runs: [...runs().slice(0, 3), {id: 900, conclusion: 'failure', at: at(1), jobs: []}, {id: 901, conclusion: 'failure', at: at(2), jobs: []}]});
+  await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: true}, makeCtx(gh), {dataRoot});
+  assert.strictEqual(gh.seen.filter((s) => s.tool === 'actions_list' && s.args.method === 'list_workflow_runs').length, 2);
 }));

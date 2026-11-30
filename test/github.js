@@ -54,14 +54,14 @@ function world({runs, commits = {}}) {
   const serve = (tool, args) => {
     seen.push({tool, args});
     if (tool === 'actions_list' && args.method === 'list_workflow_runs') {
-      const list = runs.slice(0, args.perPage).map((r) => ({...base, id: r.id, name: r.workflow || 'CI', workflow_id: workflowId(r), ...(r.attempt === undefined ? {} : {run_attempt: r.attempt}), conclusion: r.conclusion, status: r.conclusion == null ? 'in_progress' : 'completed',
+      const list = runs.slice(0, args.perPage).map((r) => ({...base, id: r.id, name: r.workflow || 'CI', workflow_id: workflowId(r), ...(r.attempt === null ? {} : {run_attempt: r.attempt === undefined ? 1 : r.attempt}), conclusion: r.conclusion, status: r.conclusion == null ? 'in_progress' : 'completed',
         head_branch: r.branch === undefined ? 'main' : r.branch, head_sha: r.sha || sha(r.id), created_at: r.at, html_url: `https://github.com/acme/widgets/actions/runs/${r.id}`}));
       return text({total_count: runs.length, workflow_runs: list});
     }
     if (tool === 'actions_list' && args.method === 'list_workflow_jobs') {
       const run = runs.find((r) => String(r.id) === args.resource_id);
       // (each job at the run's attempt, when the run has one, as GitHub lists a run's latest attempt)
-      const at = run.attempt === undefined ? {} : {run_attempt: run.attempt};
+      const at = run.attempt == null ? {} : {run_attempt: run.attempt};
       const jobs = (run.jobs || []).map((j) => ({...jobTemplate, id: j.id, run_id: run.id, ...at, name: j.name, conclusion: 'failure',
         steps: [{name: 'Set up job', status: 'completed', conclusion: 'success', number: 1}, {name: j.step, status: 'completed', conclusion: 'failure', number: 2}]}))
         // (a run's jobs that passed, by name, listed after its failed ones)

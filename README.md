@@ -38,8 +38,7 @@ recorded GitHub stand-in.
 
 One tool, `ci_failure_triage`. Chain kind: **carrying: the logs cross the
 runtime, not the model.** One call does the GitHub reading the model would
-otherwise do itself (the recent runs, their failed jobs and their logs, within
-the default limits, and fewer once the pack's cache knows the window's runs),
+otherwise do itself (the recent runs, their failed jobs and their logs: at most 48 calls with the default limits, plus one when a failed run lists no job, and fewer once the pack's cache knows the window's runs),
 reads logs that can run to thousands of lines, and lets only the few lines that
 explain the failure reach the model.
 
