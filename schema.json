@@ -280,7 +280,7 @@
                                             "maxLength": 40
                                           },
                                           "rerun": {
-                                            "title": "a failed run of that commit, this one's or another's, that passed when re-run",
+                                            "title": "another run of that commit, failed at first, that passed when re-run",
                                             "const": true
                                           }
                                         },

@@ -111,3 +111,10 @@ test('a run that passed on its re-run, end to end over two calls: marked rerun, 
   assert.deepStrictEqual(h.evidence.passed[0], {runId: '5', createdAt: at(50), rerun: true});
   assert.ok(output.summary.includes('; flaky: a run on the same commit (c0ffee0) passed (run 5), so the same code passed in one run and failed this way in another'), output.summary);
 });
+
+test('a pass at a later attempt with no rerun mark: no date; at attempt 1, the date kept', async() => {
+  const later = await go(world({runs: [run(3, 30, [job('lint', FMT)], {sha: S}), ok(2, 20, {sha: S, attempt: 2})]}), {runId: '3'});
+  assert.ok(later.summary.includes('; flaky: a run on the same commit (c0ffee0) passed (run 2), so the same code'), later.summary);
+  const first = await go(world({runs: [run(3, 30, [job('lint', FMT)], {sha: S}), ok(2, 20, {sha: S, attempt: 1})]}), {runId: '3'});
+  assert.ok(first.summary.includes('passed (run 2, 2026-11-10), so the same code'), first.summary);
+});
