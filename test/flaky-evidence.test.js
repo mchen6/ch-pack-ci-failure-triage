@@ -30,11 +30,11 @@ const go = async(gh, input = {}, dataRoot = tmp()) => {
 const S = 'c0ffee0000000000000000000000000000000000';
 
 test('one flaky job on a commit that passed: its evidence, and the summary says the run that passed', async() => {
-  const output = await go(world({runs: [run(3, 30, [job('lint', FMT)], {sha: S}), ok(2, 20, {sha: S})]}), {runId: '3'});
+  const output = await go(world({runs: [run(3, 30, [job('lint', FMT)], {sha: S, attempt: 1}), ok(2, 20, {sha: S, attempt: 1})]}), {runId: '3'});
   const h = output.failed_jobs[0].history;
   assert.strictEqual(h.verdict, 'flaky');
   assert.deepStrictEqual(h.evidence, {rule: 'same-commit-passed', commit: S, passed: [{runId: '2', createdAt: at(20)}]});
-  assert.ok(output.summary.includes('; flaky: a run on the same commit (c0ffee0) passed (run 2, 2026-11-10), so the same code passed in one run and failed this way in another'), output.summary);
+  assert.ok(output.summary.includes('; flaky: a run on the commit it failed on (c0ffee0) passed (run 2, 2026-11-10), so the same code both passed and failed this way'), output.summary);
 });
 
 test('one flaky job that alternated on a branch: the branch given back by name, and said', async() => {
@@ -48,7 +48,7 @@ test('one flaky job that alternated on a branch: the branch given back by name, 
   assert.ok(!output.summary.includes('feature/x'), output.summary);
 });
 
-test('several flaky jobs sharing the evidence: "N flaky (the same commit passed in run X)"', async() => {
+test('several flaky jobs sharing the evidence: "N flaky (a run on the same commit, <short>, passed: run X)"', async() => {
   const output = await go(world({runs: [run(3, 30, [job('lint', FMT), job('fmt', FMT)], {sha: S}), ok(2, 20, {sha: S})]}), {runId: '3'});
   assert.ok(output.summary.includes('2 flaky (a run on the same commit, c0ffee0, passed: run 2)'), output.summary);
   for (const j of output.failed_jobs) assert.strictEqual(j.history.evidence.rule, 'same-commit-passed');
@@ -68,11 +68,23 @@ test('the one-job forms: the short one where the full one won\'t fit, and a bran
   const long = '9'.repeat(11);
   const h = {verdict: 'flaky', count: 2, runIds: ['1', '9'], firstSeen: {runId: '1', commit: S, createdAt: at(1)}, lastSeen: {runId: '9', commit: S, createdAt: at(9)}, why: null,
     evidence: {rule: 'same-commit-passed', commit: S, passed: [{runId: long, createdAt: at(2)}]}};
-  const s = summaries.flaky('s', h, 100, big);
+  // (the date said: the run's attempt known as its first)
+  const s = summaries.flaky('s', h, 100, big, () => 1);
   assert.ok(s.length <= 520 && !s.includes('\u2026'), s);
-  assert.ok(s.includes(`; flaky: a run on the same commit (c0ffee0) passed (run ${long});`), s);
-  const noBranch = {...h, evidence: {rule: 'alternated', branch: null, times: 3}};
-  assert.ok(summaries.flaky('s', noBranch, 10, {logsExpired: 0, logsTruncated: 0, logsUnavailable: [], capHit: false, historyRebuilt: false}).includes('; flaky: on one branch runs failing this way and passing runs alternated 3 times.'));
+  assert.ok(s.includes(`; flaky: a run on the commit it failed on (c0ffee0) passed (run ${long});`), s);
+  const quiet = {logsExpired: 0, logsTruncated: 0, logsUnavailable: [], capHit: false, historyRebuilt: false};
+  const alt = (branch) => ({...h, evidence: {rule: 'alternated', branch, times: 3}});
+  assert.ok(summaries.flaky('s', alt(null), 10, quiet, undefined, 'none').includes('; flaky: runs failing this way and passing runs alternated 3 times (GitHub named no branch for them).'));
+  assert.ok(summaries.flaky('s', alt(null), 10, quiet, undefined, 'withheld').includes('; flaky: on one branch runs failing this way and passing runs alternated 3 times.'));
+  // (a name redaction replaced whole names nothing)
+  assert.ok(summaries.flaky('s', alt('<email>'), 10, quiet).includes('; flaky: on one branch runs failing this way and passing runs alternated 3 times.'));
+  assert.ok(summaries.flaky('s', alt('feature/x'), 10, quiet).includes('; flaky: on one branch (named in its evidence) runs failing'));
+  // (a date only at a first attempt known as one, and of a date's shape)
+  const at1 = () => 1;
+  const dated = (createdAt, attemptOf) => summaries.flaky('s', {...h, evidence: {rule: 'same-commit-passed', commit: S, passed: [{runId: '2', createdAt}]}}, 10, quiet, attemptOf);
+  assert.ok(dated(at(2), at1).includes('passed (run 2, 2026-11-10), so'));
+  assert.ok(dated(at(2), () => undefined).includes('passed (run 2), so'), 'the attempt not known');
+  assert.ok(dated('yesterday at noon', at1).includes('passed (run 2), so'), 'no date of that shape');
 });
 
 test('the schema ties evidence to the flaky verdict', () => {
@@ -92,29 +104,53 @@ test('the branch in the evidence is screened as every branch is: an address with
   // (a fullwidth at sign: redaction keeps it, the address screen does not)
   const addressed = await go(world({runs: runsOn('x/bob\uff20corp.example')}), {runId: '5'});
   assert.strictEqual(addressed.failed_jobs[0].history.evidence.branch, WITHHELD);
+  assert.ok(addressed.summary.includes('; flaky: on one branch runs failing this way and passing runs alternated 4 times'), addressed.summary);
   const cut = await go(world({runs: runsOn(`feature/${'x'.repeat(300)}`)}), {runId: '5'});
-  assert.ok(cut.failed_jobs[0].history.evidence.branch.length <= 120, String(cut.failed_jobs[0].history.evidence.branch.length));
-  // (no branch at all: none)
-  const none = await go(world({runs: runsOn('')}), {runId: '5'});
+  const cutName = cut.failed_jobs[0].history.evidence.branch;
+  assert.ok(cutName.length <= 120 && cutName.startsWith(`feature/${'x'.repeat(100)}`), cutName);
+  // (redaction replaced the whole name: kept as its tag, said as naming nothing)
+  const redacted = await go(world({runs: runsOn('bob@corp.example')}), {runId: '5'});
+  assert.strictEqual(redacted.failed_jobs[0].history.evidence.branch, '<email>');
+  assert.ok(redacted.summary.includes('; flaky: on one branch runs failing this way and passing runs alternated 4 times'), redacted.summary);
+  // (GitHub named no branch: none, and said so)
+  const none = await go(world({runs: runsOn(null)}), {runId: '5'});
   assert.strictEqual(none.failed_jobs[0].history.evidence.branch, null);
-  assert.ok(none.summary.includes('; flaky: on one branch runs failing this way and passing runs alternated'), none.summary);
+  assert.ok(none.summary.includes('; flaky: runs failing this way and passing runs alternated 4 times (GitHub named no branch for them)'), none.summary);
 });
 
 test('a run that passed on its re-run, end to end over two calls: marked rerun, and its date not said', async() => {
   const dataRoot = tmp();
   // (call 1: run 5 on S fails lint; cached)
   await go(world({runs: [run(5, 50, [job('lint', FMT)], {sha: S}), ok(1, 10)]}), {runId: '5'}, dataRoot);
-  // (call 2: run 5 passed at attempt 2; run 8 on S fails lint the same way)
-  const output = await go(world({runs: [run(8, 80, [job('lint', FMT)], {sha: S}), ok(5, 50, {sha: S, attempt: 2}), ok(1, 10)]}), {runId: '8'}, dataRoot);
+  // (call 2: run 5 passed at attempt 2; run 8, on another commit, fails lint the same way)
+  const T = 'feed5ee000000000000000000000000000000000';
+  const output = await go(world({runs: [run(8, 80, [job('lint', FMT)], {sha: T}), ok(5, 50, {sha: S, attempt: 2}), ok(1, 10)]}), {runId: '8'}, dataRoot);
   const h = output.failed_jobs[0].history;
   assert.strictEqual(h.verdict, 'flaky', JSON.stringify(h));
-  assert.deepStrictEqual(h.evidence.passed[0], {runId: '5', createdAt: at(50), rerun: true});
-  assert.ok(output.summary.includes('; flaky: a run on the same commit (c0ffee0) passed (run 5), so the same code passed in one run and failed this way in another'), output.summary);
+  assert.deepStrictEqual(h.evidence, {rule: 'same-commit-passed', commit: S, passed: [{runId: '5', createdAt: at(50), rerun: true}]});
+  // (the pass is the failure's own run, re-run: one run, so the words say no other)
+  assert.ok(output.summary.includes('; flaky: a run on the commit it failed on (c0ffee0) passed (run 5), so the same code both passed and failed this way'), output.summary);
 });
 
 test('a pass at a later attempt with no rerun mark: no date; at attempt 1, the date kept', async() => {
   const later = await go(world({runs: [run(3, 30, [job('lint', FMT)], {sha: S}), ok(2, 20, {sha: S, attempt: 2})]}), {runId: '3'});
-  assert.ok(later.summary.includes('; flaky: a run on the same commit (c0ffee0) passed (run 2), so the same code'), later.summary);
-  const first = await go(world({runs: [run(3, 30, [job('lint', FMT)], {sha: S}), ok(2, 20, {sha: S, attempt: 1})]}), {runId: '3'});
+  assert.ok(later.summary.includes('; flaky: a run on the commit it failed on (c0ffee0) passed (run 2), so the same code'), later.summary);
+  const first = await go(world({runs: [run(3, 30, [job('lint', FMT)], {sha: S, attempt: 1}), ok(2, 20, {sha: S, attempt: 1})]}), {runId: '3'});
   assert.ok(first.summary.includes('passed (run 2, 2026-11-10), so the same code'), first.summary);
+});
+
+test('a pass ch-step-dedupe gives as the triaged run itself is left out of its evidence', async() => {
+  const gh = world({runs: [run(3, 30, [job('lint', FMT)], {sha: S, attempt: 1}), ok(2, 20, {sha: S, attempt: 1})]});
+  const ctx = makeCtx(gh);
+  const call = ctx.call;
+  ctx.call = async(a, i) => {
+    const o = await call(a, i);
+    if (/dedupeService\.group$/.test(a)) {
+      for (const g of o.output.groups || []) if (g.evidence && g.evidence.rule === 'same-commit-passed') g.evidence.passed.unshift({runId: '3', createdAt: at(30)});
+    }
+    return o;
+  };
+  const output = await triage({repo: 'acme/widgets', runId: '3', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: tmp()});
+  assert.ok(validOutput(output), JSON.stringify(validOutput.errors));
+  assert.deepStrictEqual(output.failed_jobs[0].history.evidence.passed.map((p) => p.runId), ['2']);
 });

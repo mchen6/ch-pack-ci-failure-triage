@@ -93,10 +93,11 @@ three shapes). The triage result has exactly these fields:
     the run's creation; `rerun` marks a failed run that passed when re-run),
     or `{rule: 'alternated', branch, times}` (the branch, redacted and
     screened, or null, where runs failing this way and passing runs
-    alternated). The summary says it: for one flaky job, "a run on the same
-    commit (<short>) passed (run X, <date>)", the date left out for a run that
-    passed on a re-run or a later attempt, or that runs alternated on one
-    branch, never naming it; for several, "N flaky (a run on the same commit,
+    alternated). The summary says it: for one flaky job, "a run on the commit
+    it failed on (<short>) passed (run X, <date>), so the same code both passed
+    and failed this way", the date said only for a run that passed at its first
+    attempt, or that runs alternated on one branch, never naming it ("GitHub
+    named no branch for them" when it gave none); for several, "N flaky (a run on the same commit,
     <short>, passed: run X)" when they all name the same run, "(for each, a
     run on the commit it failed on passed; see each job's evidence)" when they
     differ, and "(see each job's evidence)" when the rules differ.
