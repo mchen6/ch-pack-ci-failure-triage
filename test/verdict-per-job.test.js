@@ -688,7 +688,7 @@ test('the longest summaries fit whole in 520; a longer one is cut before its clo
   for (const s of [summaries.several(jobs, 100, coverage), summaries.cannotTell('s', {notCompared: 99}, 100, coverage),
     summaries.one('s', {verdict: 'new', why: null}, 100, coverage), summaries.one('s', {why: 'seen_under_another_job_name', elsewhere: 99}, 100, coverage), summaries.one('s', {verdict: 'new', why: null}, 1, coverage)]) {
     assert.ok(s.length <= 520 && !s.includes('…'), `${s.length}: ${s}`);
-    assert.ok(s.includes('; a limit was reached, so some logs or job lists were not read; history rebuilt (the failure signature changed)'), s);
+    assert.ok(s.includes('; a limit was reached, so some logs or job lists were not read; history rebuilt (the cached history was out of date)'), s);
     assert.ok(s.endsWith(` ${NOTE}`), s);
   }
   const long = summaries.noted('x'.repeat(600));
