@@ -56,7 +56,7 @@
     "@countinghouse/ch-step-owner-hint": "file:test/fixtures/parts/countinghouse-ch-step-owner-hint-0.1.2.tgz",
     "@countinghouse/ch-step-redact": "file:test/fixtures/parts/countinghouse-ch-step-redact-0.2.4.tgz",
     "@countinghouse/ch-step-report": "file:test/fixtures/parts/countinghouse-ch-step-report-0.5.0.tgz",
-    "countinghouse": "git+https://github.com/mchen6/countinghouse.git#c26b9fcbe484a0fb4f902ab6d45ec2062f20bf33"
+    "countinghouse": "git+https://github.com/mchen6/countinghouse.git#4e1380d47538e8c43b207fb0c8656a98ecfa9858"
   },
   "allowScripts": {
     "dtrace-provider": false,
