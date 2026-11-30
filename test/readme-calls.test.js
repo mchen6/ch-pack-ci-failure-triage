@@ -43,11 +43,11 @@ async function withRoot(fn) {
 }
 
 test('the README says the pack does the reading, within the default limits', () => {
-  assert.ok(README.includes('One call does the GitHub reading the model would otherwise do itself (the recent runs, their failed jobs and their logs, within the default limits, with one more listing of the runs when a finished run lists no job, and fewer once the pack\'s cache knows the window\'s runs; when a rate limit or a refusal stops the reads, up to 3 calls already under way still finish and are counted)'));
+  assert.ok(README.includes('One call does the GitHub reading the model would otherwise do itself (the recent runs, in one listing for up to 100 and up to three for 300, their failed jobs and their logs, within the default limits, with one more listing of the runs when a finished run lists no job, and fewer once the pack\'s cache knows the window\'s runs; when a rate limit or a refusal stops the reads, up to 3 calls already under way still finish and are counted)'));
 });
 
 test('the ordinary path: 48 calls cold, then fewer once the cache knows the window\'s runs', async () => withRoot(async (dataRoot) => {
-  assert.deepStrictEqual([DEFAULTS.window.default, DEFAULTS.max_logs.default, DEFAULTS.owner_hint.default], [50, 20, true], 'the defaults these counts are for');
+  assert.deepStrictEqual([DEFAULTS.window.default, DEFAULTS.max_logs.default, DEFAULTS.owner_hint.default], [100, 20, true], 'the defaults these counts are for');
   const counts = [];
   // (until the count has fallen and two calls in a row make it; while the cache still reads further back, a call may
   // make as many as the first)

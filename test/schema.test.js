@@ -72,7 +72,8 @@ test('the declared input takes no arguments, or the five optional ones', () => {
   assert.ok(validInput({}));
   assert.ok(validInput({run_id: '42', repo: 'a/b', window: 50, max_logs: 20, owner_hint: false}));
   assert.ok(!validInput({extra: 1}));
-  assert.ok(!validInput({window: 101}));
+  assert.ok(validInput({window: 300}));
+  assert.ok(!validInput({window: 301}));
 });
 
 // Reviewer, #1: the output schema guarantees the shape: an object at the root

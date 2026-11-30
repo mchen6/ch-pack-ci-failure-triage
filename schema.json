@@ -26,8 +26,8 @@
             "title": "how many of the repository's most recent runs to list, of every workflow; the history is the triaged workflow's runs among them",
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
-            "default": 50
+            "maximum": 300,
+            "default": 100
           },
           "max_logs": {
             "title": "logs to fetch at most in this call; the rest wait for the next call",

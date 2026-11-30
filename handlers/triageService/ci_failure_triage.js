@@ -19,7 +19,8 @@ module.exports = async (input, ctx) => {
   // (a number too, as a model often sends an id: the final pass, A12)
   const runIdOk = (v) => (typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v)) || (Number.isSafeInteger(v) && v >= 1);
   if (i.run_id !== undefined && !runIdOk(i.run_id)) throw invalid(ctx, 'run_id must be a run id, as digits');
-  if (i.window !== undefined && !intIn(i.window, 1, 100)) throw invalid(ctx, 'window must be an integer from 1 to 100');
+  const {MAX_WINDOW, DEFAULT_WINDOW} = require('../../lib/window');
+  if (i.window !== undefined && !intIn(i.window, 1, MAX_WINDOW)) throw invalid(ctx, `window must be an integer from 1 to ${MAX_WINDOW}`);
   if (i.max_logs !== undefined && !intIn(i.max_logs, 1, 50)) throw invalid(ctx, 'max_logs must be an integer from 1 to 50');
   if (i.owner_hint !== undefined && typeof i.owner_hint !== 'boolean') throw invalid(ctx, 'owner_hint must be true or false');
   if (i.repo !== undefined && !isRepo(i.repo)) throw invalid(ctx, 'repo must be "owner/name"');
@@ -27,6 +28,6 @@ module.exports = async (input, ctx) => {
   // none: the runtime asks for the setting, in its own words (SETTING_REQUIRED)
   if (repo == null) throw ctx.settingRequired('defaultRepo');
   // (whether the call named the repository: a 404 is then the caller's to fix, else its setting's)
-  const output = await triage({repo, repoNamed: i.repo !== undefined, runId: i.run_id === undefined ? undefined : String(i.run_id), window: i.window === undefined ? 50 : i.window, maxLogs: i.max_logs === undefined ? 20 : i.max_logs, ownerHint: i.owner_hint !== false}, ctx);
+  const output = await triage({repo, repoNamed: i.repo !== undefined, runId: i.run_id === undefined ? undefined : String(i.run_id), window: i.window === undefined ? DEFAULT_WINDOW : i.window, maxLogs: i.max_logs === undefined ? 20 : i.max_logs, ownerHint: i.owner_hint !== false}, ctx);
   return {output};
 };

@@ -55,7 +55,9 @@ function world({runs, commits = {}}) {
   const serve = (tool, args) => {
     seen.push({tool, args});
     if (tool === 'actions_list' && args.method === 'list_workflow_runs') {
-      const list = runs.slice(0, args.perPage).map((r) => ({...base, id: r.id, name: r.workflow || 'CI', workflow_id: workflowId(r), ...(r.attempt === null ? {} : {run_attempt: r.attempt === undefined ? 1 : r.attempt}), conclusion: r.conclusion, status: r.conclusion == null ? 'in_progress' : 'completed',
+      // (a page as GitHub serves one: perPage runs from (page - 1) * perPage, the first page when none is named)
+      const from = (Number.isInteger(args.page) ? args.page - 1 : 0) * args.perPage;
+      const list = runs.slice(from, from + args.perPage).map((r) => ({...base, id: r.id, name: r.workflow || 'CI', workflow_id: workflowId(r), ...(r.attempt === null ? {} : {run_attempt: r.attempt === undefined ? 1 : r.attempt}), conclusion: r.conclusion, status: r.conclusion == null ? 'in_progress' : 'completed',
         ...(r.event === null ? {event: undefined} : {event: r.event === undefined ? 'push' : r.event}),
         head_branch: r.branch === undefined ? 'main' : r.branch, head_sha: r.sha || sha(r.id), created_at: r.at, html_url: `https://github.com/acme/widgets/actions/runs/${r.id}`}));
       return text({total_count: runs.length, workflow_runs: list});

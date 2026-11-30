@@ -82,7 +82,7 @@ test('the handler validates its input', async () => {
   const invalid = (err) => err.code === 'INPUT_REJECTED';
   // ('foo-/bar' and 'me/..' pass the schema's pattern but not GitHub's
   // grammar: INPUT_REJECTED, never SETTING_REQUIRED -- the medium on G1)
-  for (const bad of [{repo: 'nope'}, {repo: 'foo-/bar'}, {repo: 'me/..'}, {repo: 'a/b', run_id: 0}, {repo: 'a/b', run_id: 1.5}, {repo: 'a/b', run_id: 'x'}, {repo: 'a/b', window: 0}, {repo: 'a/b', window: 101},
+  for (const bad of [{repo: 'nope'}, {repo: 'foo-/bar'}, {repo: 'me/..'}, {repo: 'a/b', run_id: 0}, {repo: 'a/b', run_id: 1.5}, {repo: 'a/b', run_id: 'x'}, {repo: 'a/b', window: 0}, {repo: 'a/b', window: 301},
     {repo: 'a/b', max_logs: 0}, {repo: 'a/b', max_logs: 51}, {repo: 'a/b', owner_hint: 'no'}, {repo: 'a/b', extra: 1}]) {
     await assert.rejects(triage(bad, ctx), invalid, JSON.stringify(bad));
   }
@@ -130,18 +130,19 @@ test('a run_id not among the listed runs is RUN_NOT_FOUND', async () => {
 
 // (a larger window may list more only where there is one, and the list filled this one)
 test('RUN_NOT_FOUND names a larger window where one may list more', async () => {
-  const runs = Array.from({length: 100}, (_, n) => ({id: n + 1, conclusion: 'success', at: `2026-11-10T00:${String(n % 60).padStart(2, '0')}:00Z`, jobs: []}));
+  const runs = Array.from({length: 300}, (_, n) => ({id: n + 1, conclusion: 'success', at: `2026-11-10T${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}:00Z`, jobs: []}));
   const said = (input, listed) => triage({repo: 'acme/widgets', run_id: '999', ...input}, makeCtx(world({runs: runs.slice(0, listed)}))).then(() => null, (err) => err.message);
   const N = (n) => `RUN_NOT_FOUND: run 999 is not among the last ${n} runs of acme/widgets`;
-  assert.strictEqual(await said({}, 100), `${N(50)}; a larger window (up to 100) may list more`);
-  assert.strictEqual(await said({window: 3}, 100), `${N(3)}; a larger window (up to 100) may list more`);
-  assert.strictEqual(await said({window: 100}, 100), N(100), 'no larger one');
-  assert.strictEqual(await said({}, 49), N(49), 'fewer runs than the window');
+  assert.strictEqual(await said({}, 300), `${N(100)}; a larger window (up to 300) may list more`);
+  assert.strictEqual(await said({window: 3}, 300), `${N(3)}; a larger window (up to 300) may list more`);
+  assert.strictEqual(await said({window: 300}, 300), N(300), 'no larger one');
+  assert.strictEqual(await said({window: 250}, 300), `${N(250)}; a larger window (up to 300) may list more`);
+  assert.strictEqual(await said({}, 99), N(99), 'fewer runs than the window');
 });
 
 test('the description says which runs run_id can name', () => {
   const {description} = require('../api.json').device.serviceList['urn:ch-packs:serviceID:triageService'].actionList[0];
-  assert.ok(description.includes("pass run_id for one of the repository's last `window` runs (default 50, up to 100)."), description);
+  assert.ok(description.includes("pass run_id for one of the repository's last `window` runs (default 100, up to 300)."), description);
   assert.ok(!description.includes('pass run_id for another run'));
 });
 
@@ -203,4 +204,21 @@ test('each refusal about the caller\'s input is kind \'caller\'; a failing serve
   const bad = 'failed to list workflow runs: GET https://github.invalid/repos/acme/widgets/actions/runs: 404 Not Found; then: 502 Bad Gateway []';
   await assert.rejects(triage({repo: 'acme/widgets'}, makeCtx(answering(bad))),
     (err) => err.code === 'REMOTE_FAILED' && err.kind !== 'caller' && err.details != null && err.details.serverText === bad);
+});
+
+// The window: default 100, at most 300, listed through ch-access-github's listRuns in pages of 100 (one call
+// for up to 100, up to three for 300)
+test('the window defaults to 100 and reaches 300 through listRuns', async () => {
+  const runs = Array.from({length: 300}, (_, n) => ({id: n + 1, conclusion: 'success', at: `2026-11-10T${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}:00Z`, jobs: []}));
+  const asked = [];
+  const listing = (input) => {
+    const ctx = makeCtx(world({runs}));
+    const call = ctx.call;
+    ctx.call = (address, args) => { if (/listRuns$/.test(address)) asked.push(args.limit); return call(address, args); };
+    return triage({repo: 'acme/widgets', ...input}, ctx).catch(() => null);
+  };
+  await listing({});
+  await listing({window: 300});
+  assert.deepStrictEqual(asked, [100, 300]);
+  await assert.rejects(triage({repo: 'acme/widgets', window: 301}, makeCtx(world({runs}))), (err) => err.code === 'INPUT_REJECTED' && /from 1 to 300/.test(err.message));
 });

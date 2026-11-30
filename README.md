@@ -38,8 +38,8 @@ recorded GitHub stand-in.
 
 One tool, `ci_failure_triage`. Chain kind: **carrying: the logs cross the
 runtime, not the model.** One call does the GitHub reading the model would
-otherwise do itself (the recent runs, their failed jobs and their logs, within the default
-limits, with one more listing of the runs when a finished run lists no job,
+otherwise do itself (the recent runs, in one listing for up to 100 and up to three for 300,
+their failed jobs and their logs, within the default limits, with one more listing of the runs when a finished run lists no job,
 and fewer once the pack's cache knows the window's runs; when a rate limit
 or a refusal stops the reads, up to 3 calls already under way still finish
 and are counted),
@@ -65,10 +65,12 @@ explain the failure reach the model.
   progress, a cancelled run with no failed job) is answered as such.
 - **Arguments, all optional:** `run_id` (digits, as a string or a number;
   default: the newest failed run),
-  `repo`, `window` (default 50 runs), `max_logs` (default 20 logs per
+  `repo`, `window` (default 100 runs), `max_logs` (default 20 logs per
   call), `owner_hint` (default true; false leaves the logins out).
-  `run_id` is one of the repository's last `window` runs (default 50, at
-  most 100): an older run is refused (`RUN_NOT_FOUND`). A repository GitHub can't find, or that the token in use can't see, is
+  `run_id` is one of the repository's last `window` runs (default 100, at
+  most 300): an older run is refused (`RUN_NOT_FOUND`), and the refusal says
+  when a larger window may reach it. A busy repository can run more than 100
+  in a working day. A repository GitHub can't find, or that the token in use can't see, is
   refused (`REPO_NOT_FOUND`), naming what to check. In a repository with
   many runs, a failure can leave that window within hours.
 
