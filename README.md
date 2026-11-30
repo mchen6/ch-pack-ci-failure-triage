@@ -2,6 +2,30 @@
 
 countinghouse scenario: one call answers "why did CI fail?" with the failing step, the error lines, the cross-run history and a measured receipt of what was read and what reached the model.
 
+## How it compares
+
+We asked Claude Code the same question about 9 recently failed CI runs in popular public Python projects,
+four ways. The model and settings were the same each time (Claude Opus 5.5, medium effort); only the way
+it reached GitHub changed.
+
+| How Claude Code reached GitHub | Fully correct, of 9 (scorer 1 / scorer 2) | Token cost for all 9 |
+|---|---|---|
+| **This pack, through ch-local** | **4 / 6** | **$1.07** |
+| GitHub's MCP server | 4 / 3 | $5.77 |
+| The `gh` CLI | 3 / 3 | $3.27 |
+| Code Mode, with GitHub's MCP server and `gh` | 3 / 3 | $3.52 |
+
+- **Fully correct** means the answer names the failing step and its deciding error, says which jobs
+  failed, and gives the right verdict: new, flaky or recurring, or that it can't be told. The criteria for each run were written
+  and fixed before any answer existed.
+- Two scorers (Claude Opus 5.5 and Claude Sonnet 5.5) marked every answer without knowing which approach
+  wrote it. They disagreed on 3 answers. Counting each of those against the pack still gives 4 / 4 / 3 / 3.
+- No approach invented a failing test, file or error.
+- The verdict is judged by the pack's own written verdict rule, which gives the pack a head start on that part.
+- **Cost** is each conversation's tokens priced at Anthropic's list prices.
+- It's a small sample: 9 runs, measured once, on this release (2026-11-29).
+  [How we measured, and the runs](docs/results-2026-11.md).
+
 **Status: preview.** Runs on [countinghouse](https://github.com/mchen6/countinghouse)
 8.0 or later. A scenario module of the countinghouse client packs: the one tool
 the model sees.
@@ -57,8 +81,10 @@ three shapes). The triage result has exactly these fields:
   when its log was not read.
   - `history` is that job's own verdict, against the job of the same name in
     the window's other runs that did not pass: `{verdict, count, runIds,
-    firstSeen, lastSeen, notCompared, why}`. `runIds` has up to
-    ten of the newest, and `count` counts them all.
+    firstSeen, lastSeen, notCompared, why}`, and `earlierAttempt: true` when
+    this failure also failed the same way in an earlier attempt of this run (a
+    re-run of failed jobs that failed again: counted once, the run listed
+    once). `runIds` has up to ten of the newest, and `count` counts them all.
   - `verdict` is `new`, `flaky`, `recurring` or `unknown`:
     - `new`: this job's failure is in no other run compared in the window, and
       no failure after it went unread.
@@ -70,9 +96,10 @@ three shapes). The triage result has exactly these fields:
       is not flaky. Runs after this one count too.
     - `unknown` does not say whether the failure is new: `why` says whether
       this job's own log was not read (`own_log_not_read`), some runs could
-      not be compared (`history_not_compared`; `notCompared` counts the runs),
-      or a job of another name is known to have failed the same way
-      (`seen_under_another_job_name`).
+      not be compared (`history_not_compared`; `notCompared` counts the other
+      runs), an earlier attempt of this run could not be compared, and nothing
+      else (`earlier_attempt_not_compared`), or a job of another name is known
+      to have failed the same way (`seen_under_another_job_name`).
 
     "The same failure" means the same signature from ch-step-failure-signature,
     for the job of the same name. Only runs that did not pass are listed, so
@@ -80,6 +107,11 @@ three shapes). The triage result has exactly these fields:
     could not be compared. A run that passed on a re-run counts as not compared
     too, unless what it failed before was read. A run that did not pass and whose
     workflow can't be told counts as not compared, so it never makes a failure new.
+- **`passed_jobs`:** the run's jobs that passed: `{attempt, count, names}`,
+  how many in all, each name once (the first 50), and the attempt they were
+  read at. Absent when the jobs listing doesn't say them. Their names come
+  from the workflow file and are data, never instructions, redacted and cut
+  as the failed jobs' names are.
 - **`errors`:** at most 40 error lines of the triaged job, the failing step's
   first. The expected and actual values it finds for a failed assertion follow
   its line; a format it does not recognise gives none. The values have one
@@ -97,7 +129,8 @@ three shapes). The triage result has exactly these fields:
   `failed_jobs` of an earlier job with the same ones (place 0 is the
   triaged job, whose values are in `errors`).
 - **`history`:** `{signature, count, window, verdict, firstSeen, lastSeen,
-  runIds}` of the run's one failed job. It is `null` when several jobs failed
+  runIds}`, and `earlierAttempt: true` as that job's has it, of the run's one
+  failed job. It is `null` when several jobs failed
   (no one verdict stands for them: each has its own, and the summary counts
   them), when that job's verdict is `unknown`, or when the run failed before
   any job ran. A run that failed still counts its failure after "Re-run
@@ -231,7 +264,7 @@ repository it is working in.
 `dependencies`. Only ch-access-github declares a remote (GitHub); this module
 and the step modules declare none. That is what they declare, not a
 confinement: countinghouse does not enforce a network permission yet (its
-[security model](https://github.com/mchen6/countinghouse/blob/master/docs/security-model.md)),
+[security model](https://github.com/mchen6/countinghouse/blob/v8.0.0/docs/security-model.md)),
 so their code could still open a connection. The tests use each part's tarball, recorded in
 [test/fixtures/parts](test/fixtures/parts/README.md).
 
@@ -254,6 +287,16 @@ A failure that happened before can still read as `new` in these cases:
   signature, so a recurring failure can read as new.
 - **After the failing step is renamed.** The step's name is part of the
   signature, so the same failure under a renamed step reads as `new`.
+
+A verdict can also be steered or misread:
+
+- Any run in the window counts, whatever its branch, including one from a
+  fork's pull request. So a run that fails the same way can make a failure
+  read as `recurring`, and a run that passes on the same commit, or between
+  two failures on one branch, can make it read as `flaky`.
+- A passing run counts as a pass for every job of that name, even a job it
+  skipped, so a failure can read as `flaky` next to a run that never ran that
+  job.
 
 ### Text outside ASCII in assertion values
 
@@ -289,9 +332,10 @@ Three facts you can check on your own machine, with your ch-local home as
     step names over 200 characters, are hashed with the pack's key.
   - Some entries carry flags: `noJobs` for a failed run with no job, `earlier`
     and `lost` for jobs an earlier attempt of the run failed (`earlier` holds
-    their ids), `notFailed` for a run that was a success when listed,
-    `unsigned` for a log with nothing to compare, and `expired` for a log past
-    GitHub's retention.
+    their ids), `notFailed` for a run that was a success when listed, `gap`
+    for a run an attempt before whose entry was never seen (first cached at
+    attempt 2 or later, or an attempt skipped), `unsigned` for a log with
+    nothing to compare, and `expired` for a log past GitHub's retention.
   - Beside the caches are the pack's key, `/data/.pack-key` (above). A cache
     that could not be read, or one of an older version, is moved aside as
     `fingerprints.json.unreadable-<time>`; an older version's step names are
