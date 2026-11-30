@@ -74,3 +74,27 @@ test('a passed name redaction leaves empty is dropped; the answer and its count 
   const out = await triage({repo: 'acme/widgets', runId: '7', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: fs.mkdtempSync(path.join(os.tmpdir(), 'ch-passed-'))});
   assert.deepStrictEqual([out.passed_jobs.count, out.passed_jobs.names], [2, ['lint']]);
 });
+
+// From the review of passed-jobs across its three PRs.
+test('a listing that says no passed (an older ch-access-github): no passed_jobs in the answer, which the schema allows', async () => {
+  const gh = runWith([failedJob(71, 'test')], ['lint']);
+  const ctx = makeCtx(gh);
+  const call = ctx.call;
+  ctx.call = async (address, input) => {
+    const o = await call(address, input);
+    if (/githubService\.failedJobs$/.test(address)) delete o.output.passed;
+    return o;
+  };
+  const out = await triage({repo: 'acme/widgets', runId: '7', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: fs.mkdtempSync(path.join(os.tmpdir(), 'ch-passed-'))});
+  assert.ok(!('passed_jobs' in out), JSON.stringify(Object.keys(out)));
+  const Ajv2020 = require('ajv/dist/2020');
+  const validate = new Ajv2020({allowUnionTypes: true, strict: false}).compile(require('../schema.json').triageService.ci_failure_triage.output);
+  assert.ok(validate(out), JSON.stringify(validate.errors));
+});
+
+test('a passed name that holds a key block among others never comes back as it was', async () => {
+  const block = `-----BEGIN PRIVATE KEY----- ${'Q'.repeat(40)}`;
+  const out = await ask(runWith([failedJob(71, 'test')], [block, 'lint']));
+  assert.ok(out.passed_jobs.names.every((n) => !n.includes('Q'.repeat(40))), JSON.stringify(out.passed_jobs.names));
+  assert.ok(out.passed_jobs.names.includes('lint'));
+});
