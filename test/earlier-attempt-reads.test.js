@@ -67,6 +67,18 @@ test('attempt 1 can\'t be read -- no job shown there, its listing unavailable, o
   assert.deepStrictEqual([h(down).verdict, h(down).why], ['unknown', 'earlier_attempt_not_compared']);
   const bound = await ask(world({runs: [pickedAt2(failedAt1(OTHER)), ...others]}), root(), 1);
   assert.deepStrictEqual([h(bound).verdict, h(bound).why, bound.coverage.capHit], ['unknown', 'history_not_compared', true]);
+  // (the bound alone, with no other run uncompared beside it: attempt 1's log not read is this run's earlier attempt
+  // not compared; a second call with room reads it -- the Fable review of the earlier-attempt reads, 2)
+  const dataRoot = root();
+  const alone = () => [pickedAt2(failedAt1(OTHER)), pass(4, '2026-11-04T10:00:00Z')];
+  const g1 = world({runs: alone()});
+  const first = await ask(g1, dataRoot, 1);
+  assert.deepStrictEqual([h(first).verdict, h(first).why, first.coverage.capHit], ['unknown', 'earlier_attempt_not_compared', true]);
+  assert.ok(!g1.seen.some((s) => s.tool === 'get_job_logs' && s.args.job_id === 81), 'attempt 1\'s log not read in the bound');
+  const g2 = world({runs: alone()});
+  const second = await ask(g2, dataRoot);
+  assert.ok(g2.seen.some((s) => s.tool === 'get_job_logs' && s.args.job_id === 81), 'read with room');
+  assert.deepStrictEqual([h(second).verdict, h(second).notCompared], ['new', 0]);
 });
 
 test('what attempt 1 showed is kept: the next call lists and reads nothing of it again, and answers the same', async () => {
@@ -168,4 +180,47 @@ test('the attempt before listed in the cache with its job\'s log never read: the
   const out = await ask(gh, dataRoot);
   assert.ok(gh.seen.some((s) => s.tool === 'get_job_logs' && s.args.job_id === 81), 'attempt 1\'s log read');
   assert.deepStrictEqual([h(out).verdict, h(out).earlierAttempt], ['new', true]);
+});
+
+// (a listing whose jobs show another attempt than listRuns said -- a re-run begun between the two calls -- reads no
+// attempt before from listRuns' number: a stale listing, not compared -- the Fable review, 3)
+test('listRuns says attempt 2, the jobs listing shows attempt 3: no attempt read, not compared', async () => {
+  const at3 = {...picked, attempt: 3, earlier: [...failedAt1(SAME), {attempt: 2, jobs: [{id: 82, name: JOB, step: STEP, log: runnerLog(STEP, SAME)}]}]};
+  const gh = world({runs: [at3, ...others]});
+  const ctx = makeCtx(gh);
+  const call = ctx.call;
+  ctx.call = async (address, input) => {
+    const o = await call(address, input);
+    if (/githubService\.listRuns$/.test(address)) for (const r of o.output.runs) if (r.runId === '9') r.attempt = 2;
+    return o;
+  };
+  const out = await triage({repo: 'acme/widgets', runId: '9', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: root()});
+  assert.ok(!allListings(gh).some((s) => s.args.resource_id === '9'), 'no attempt of run 9 read');
+  assert.strictEqual(h(out).verdict, 'unknown');
+});
+
+// (an attempt before whose jobs can't tell it -- two jobs of the triaged name at attempt 1, one re-run at 2 --
+// ch-access-github's ATTEMPT_NOT_SAID: not read, not compared, and the triage still answers -- the Fable review, 5)
+test('the attempt before can\'t be told from its jobs (ATTEMPT_NOT_SAID): not compared, the triage answers', async () => {
+  const at3 = {...picked, attempt: 3, earlier: [{attempt: 1, jobs: [{id: 81, name: JOB, step: STEP, log: runnerLog(STEP, SAME)}], passed: [JOB]},
+    {attempt: 2, jobs: [{id: 82, name: JOB, step: STEP, log: runnerLog(STEP, SAME)}]}]};
+  const out = await ask(world({runs: [at3, pass(4, '2026-11-04T10:00:00Z')]}), root());
+  assert.deepStrictEqual([h(out).verdict, h(out).why], ['unknown', 'earlier_attempt_not_compared']);
+});
+
+// (a cached earlier attempt's job signed under another algorithm is read again too, never unread at every call --
+// the Fable review, 4)
+test('the attempt before cached, its job signed under another algorithm: read again', async () => {
+  const dataRoot = root();
+  const runs = () => [pickedAt2(failedAt1(SAME)), pass(4, '2026-11-04T10:00:00Z')];
+  await ask(world({runs: runs()}), dataRoot);
+  const file = path.join(dataRoot, 'acme__widgets', 'fingerprints.json');
+  const c = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(c.runs['9/81'] != null, 'premise: attempt 1\'s job cached');
+  c.runs['9/81'].algorithm = 'an-older-algorithm';
+  fs.writeFileSync(file, JSON.stringify(c));
+  const gh = world({runs: runs()});
+  const again = await ask(gh, dataRoot);
+  assert.ok(gh.seen.some((s) => s.tool === 'get_job_logs' && s.args.job_id === 81), 'read again');
+  assert.deepStrictEqual([h(again).verdict, h(again).earlierAttempt], ['new', true]);
 });

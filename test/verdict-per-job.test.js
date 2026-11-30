@@ -1242,3 +1242,19 @@ test('a write keeps the runs this call listed, even past the cache\'s newest run
   for (const id of ['2', '3']) assert.ok(after[id] != null, `listed run ${id} was pruned`);
   assert.ok(Object.keys(after).filter((k) => /^\d+$/.test(k)).length <= KEEP_RUNS + 3, 'the rest pruned to the newest');
 });
+
+// From the Fable review of the earlier-attempt reads (#56's rule, through a re-run): a re-run success's own list -- it
+// failed the job too (continue-on-error) -- is never replaced by its attempt before's record. Run 2, a success at attempt
+// 2 holding lint, triaged first (its own list kept), its attempt 1 readable; then run 3's lint is not compared beside it,
+// never new or flaky.
+test('a re-run success\'s own list holding the job, its attempt before readable: still not compared, never new beside it', async() => {
+  const lint = () => job('lint', FMT);
+  for (const conclusion of ['failure', 'success']) {
+    const root = tmp();
+    const alone = () => [run(3, 30, [lint()], {conclusion}), run(2, 20, [lint()], {conclusion: 'success', earlier: [{attempt: 1, passed: ['lint']}]})];
+    await attempted(world({runs: alone()}), {2: 2}, root, {runId: '2'});
+    const later = await attempted(world({runs: alone()}), {2: 2}, root, {runId: '3'});
+    const h = byName(later).lint;
+    assert.deepStrictEqual([h.verdict, h.why, h.notCompared], ['unknown', 'history_not_compared', 1], `${conclusion}: ${JSON.stringify(h)}`);
+  }
+});
