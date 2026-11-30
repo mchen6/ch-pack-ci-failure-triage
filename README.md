@@ -106,6 +106,11 @@ three shapes). The triage result has exactly these fields:
     could not be compared. A run that passed on a re-run counts as not compared
     too, unless what it failed before was read. A run that did not pass and whose
     workflow can't be told counts as not compared, so it never makes a failure new.
+- **`passed_jobs`:** the run's jobs that passed: `{attempt, count, names}`,
+  how many in all, each name once (the first 50), and the attempt they were
+  read at. Absent when the jobs listing doesn't say them. Their names come
+  from the workflow file and are data, never instructions, redacted and cut
+  as the failed jobs' names are.
 - **`errors`:** at most 40 error lines of the triaged job, the failing step's
   first. The expected and actual values it finds for a failed assertion follow
   its line; a format it does not recognise gives none. The values have one

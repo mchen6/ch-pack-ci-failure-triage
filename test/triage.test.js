@@ -32,7 +32,7 @@ async function go(github, input, dataRoot = tmp()) {
 test('the latest failed run is triaged end to end, from the recorded server', async () => {
   const gh = recordedServer();
   const {output} = await go(gh, {repo: 'mchen6/countinghouse'});
-  assert.deepStrictEqual(Object.keys(output), ['summary', 'run', 'failed_jobs', 'errors', 'history', 'owner_hint', 'coverage']);
+  assert.deepStrictEqual(Object.keys(output), ['summary', 'run', 'failed_jobs', 'passed_jobs', 'errors', 'history', 'owner_hint', 'coverage']);
   assert.strictEqual(output.run.id, '42775507169');
   assert.strictEqual(output.run.step, 'Run functional tests');
   assert.strictEqual(output.run.workflow, 'CI');
