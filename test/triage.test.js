@@ -32,7 +32,7 @@ async function go(github, input, dataRoot = tmp()) {
 test('the latest failed run is triaged end to end, from the recorded server', async () => {
   const gh = recordedServer();
   const {output} = await go(gh, {repo: 'mchen6/countinghouse'});
-  assert.deepStrictEqual(Object.keys(output), ['summary', 'run', 'failed_jobs', 'errors', 'history', 'owner_hint', 'coverage']);
+  assert.deepStrictEqual(Object.keys(output), ['summary', 'run', 'failed_jobs', 'passed_jobs', 'errors', 'history', 'owner_hint', 'coverage']);
   assert.strictEqual(output.run.id, '42775507169');
   assert.strictEqual(output.run.step, 'Run functional tests');
   assert.strictEqual(output.run.workflow, 'CI');
@@ -392,7 +392,7 @@ for (const [why, set] of [['another algorithm', (r) => { r.algorithm = 'fs0+rule
     assert.strictEqual(second.output.coverage.historyRebuilt, true);
     assert.strictEqual(second.output.history.count, 3, 'the history from the current signatures');
     // (the summary is ch-step-report's, the part installed: its words move when the pack takes the part's next version)
-    assert.match(second.output.summary, /; history rebuilt \(the failure signature changed\)/);
+    assert.match(second.output.summary, /; history rebuilt \(the cached history was out of date\)/);
     const rewritten = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
     assert.ok(!JSON.stringify(rewritten).includes('5'.repeat(64)), 'every one rewritten with the current algorithm');
     assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules5+names2.${require('../lib/cache').keyId(first.dataRoot)}`));
