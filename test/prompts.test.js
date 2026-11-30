@@ -96,6 +96,6 @@ test('each prompt\'s arguments are the tool\'s own: repo optional, run_id only w
   }
 });
 
-test('the pack\'s version carries the prompts: 0.7.7', () => {
-  assert.strictEqual(pkg.version, '0.7.7');
+test('the pack\'s version carries the prompts: 0.7.8', () => {
+  assert.strictEqual(pkg.version, '0.7.8');
 });
