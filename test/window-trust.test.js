@@ -135,3 +135,37 @@ test('a run whose workflow can\'t be told, started by a pull request, does not m
   assert.strictEqual(output.failed_jobs[0].history.notCompared, 0);
 });
 
+
+// The summary says when runs were left out, after its window part, in every
+// summary that names the window: new, can't be told, several jobs, and "no
+// other run to compare it with". Never when none was.
+const LEFT_OUT = (n) => `; ${n} other run${n === 1 ? '' : 's'} of this workflow ${n === 1 ? 'was' : 'were'} left out, started by a pull request or another event a fork can start`;
+test('the summary says how many runs were left out: one failed job with no other run to compare it with', async () => {
+  const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'failure', 8, {event: 'pull_request', jobs: [job(80)]}), run(7, 'success', 7, {event: 'pull_request'})]});
+  const output = await go(gh);
+  assert.ok(output.summary.includes(`there is no other run to compare it with${LEFT_OUT(2)}.`), output.summary);
+});
+test('the summary says how many runs were left out: new over a window', async () => {
+  const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'success', 8), run(7, 'failure', 7, {event: 'pull_request', jobs: [job(70)]})]});
+  const output = await go(gh);
+  assert.strictEqual(output.history.verdict, 'new', output.summary);
+  assert.ok(output.summary.includes(`${LEFT_OUT(1)}.`), output.summary);
+});
+test('the summary says how many runs were left out: can\'t be told', async () => {
+  const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'failure', 8, {event: null, jobs: [job(80)]}), run(7, 'failure', 7, {event: 'pull_request', jobs: [job(70)]})]});
+  const output = await go(gh);
+  assert.strictEqual(output.failed_jobs[0].history.why, 'history_not_compared', output.summary);
+  assert.ok(output.summary.includes(`could not be compared${LEFT_OUT(1)}.`), output.summary);
+});
+test('the summary says how many runs were left out: several jobs', async () => {
+  const two = [job(90), job(91, {name: 'lint'})];
+  const gh = world({runs: [run(9, 'failure', 9, {jobs: two}), run(8, 'failure', 8, {event: 'pull_request', jobs: [job(80)]})]});
+  const output = await go(gh);
+  assert.ok(output.summary.includes(LEFT_OUT(1)), output.summary);
+});
+test('no run left out: the summary says nothing of it', async () => {
+  const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'success', 8)]});
+  const output = await go(gh);
+  assert.strictEqual(output.coverage.runsLeftOut, 0);
+  assert.ok(!output.summary.includes('left out'), output.summary);
+});
