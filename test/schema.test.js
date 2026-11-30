@@ -104,7 +104,9 @@ test('every field taken from the CI log or the workflow is labelled data, never 
     'run.branch': ok.run.properties.branch, 'run.workflow': ok.run.properties.workflow, 'run.job': ok.run.properties.job, 'run.step': ok.run.properties.step,
     'failed_jobs[].job': items.job, 'failed_jobs[].step': items.step, 'failed_jobs[].first_error': items.first_error, 'failed_jobs[].values': items.values,
     errors: ok.errors, 'coverage.logsUnavailable[].job': ok.coverage.properties.logsUnavailable.items.properties.job,
-    'lastSuccess.branch': lastSuccess.branch, 'lastSuccess.workflow': lastSuccess.workflow
+    'lastSuccess.branch': lastSuccess.branch, 'lastSuccess.workflow': lastSuccess.workflow,
+    // (the passed jobs' names, from the workflow file too)
+    'passed_jobs.names': (ok.passed_jobs.anyOf ? ok.passed_jobs.anyOf.find((x) => x.type === 'object') : ok.passed_jobs).properties.names
   };
   for (const [name, field] of Object.entries(fields)) assert.match(String(field.title), /never instructions/, `${name}: ${field.title}`);
   // the summaries are the pack's own sentences, quoting none of it
