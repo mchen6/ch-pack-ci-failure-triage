@@ -8,7 +8,14 @@ const path = require('node:path');
 const {CountinghouseError} = require('countinghouse/lib/countinghouse-error');
 
 const PARTS = path.join(__dirname, '..', 'node_modules', '@countinghouse');
-const error = (code, message, details) => CountinghouseError.module(code, message, details);
+// (as the runtime's ctx.error makes it: its kind ('caller'), when given, kept;
+// a pinned runtime from before moduleOwn: the kind set on the error itself)
+const error = (code, message, details, opts) => {
+  if (typeof CountinghouseError.moduleOwn === 'function') return CountinghouseError.moduleOwn(code, message, details, null, opts);
+  const e = CountinghouseError.module(code, message, details);
+  if (opts != null && opts.kind === 'caller') Object.defineProperty(e, 'kind', {value: 'caller'});
+  return e;
+};
 
 // Every hop's input is held to the called part's own declared input
 // (schema.json in the part's pinned tarball), as the runtime holds it: one
