@@ -48,7 +48,7 @@ test('a run of an own-code event counts as before: push, schedule, a manual run,
   }
 });
 
-test('every other event is left out: pull_request_target, workflow_run, dynamic, an unknown name', async () => {
+test('every other event is left out: pull_request_target, workflow_run, dynamic, issue_comment', async () => {
   for (const event of ['pull_request_target', 'workflow_run', 'dynamic', 'issue_comment']) {
     const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'failure', 8, {event, jobs: [job(80)]})]});
     const output = await go(gh);
@@ -168,4 +168,29 @@ test('no run left out: the summary says nothing of it', async () => {
   const output = await go(gh);
   assert.strictEqual(output.coverage.runsLeftOut, 0);
   assert.ok(!output.summary.includes('left out'), output.summary);
+});
+
+// (the medium on the summary clause)
+test('the summary says how many runs were left out: recurring and flaky too', async () => {
+  const recurring = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'failure', 8, {jobs: [job(80)]}), run(7, 'failure', 7, {event: 'pull_request', jobs: [job(70)]})]});
+  const r = await go(recurring);
+  assert.strictEqual(r.history.verdict, 'recurring', r.summary);
+  assert.ok(r.summary.includes(`${LEFT_OUT(1)}.`), r.summary);
+  const flaky = world({runs: [run(9, 'failure', 9, {sha: 'a'.repeat(40), jobs: [job(90)]}), run(8, 'success', 8, {sha: 'a'.repeat(40)}), run(7, 'failure', 7, {event: 'pull_request', jobs: [job(70)]})]});
+  const f = await go(flaky);
+  assert.strictEqual(f.history.verdict, 'flaky', f.summary);
+  assert.ok(f.summary.includes(`${LEFT_OUT(1)}.`), f.summary);
+});
+test('what the history could not see comes before the runs left out, so a cut never takes it', async () => {
+  const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'failure', 8, {jobs: [job(80, {log: 'expired'})]}), run(7, 'failure', 7, {event: 'pull_request', jobs: [job(70)]})]});
+  const output = await go(gh);
+  const gap = output.summary.indexOf('1 log expired');
+  const left = output.summary.indexOf('left out');
+  assert.ok(gap > 0 && left > gap, output.summary);
+});
+test('an event that is no event name comes through the access part as none, and is not compared', async () => {
+  const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90)]}), run(8, 'failure', 8, {event: 'Pull-Request', jobs: [job(80)]})]});
+  const output = await go(gh);
+  assert.strictEqual(output.failed_jobs[0].history.why, 'history_not_compared', output.summary);
+  assert.strictEqual(output.coverage.runsLeftOut, 0);
 });
