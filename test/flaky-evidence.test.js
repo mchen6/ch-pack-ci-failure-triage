@@ -43,7 +43,9 @@ test('one flaky job that alternated on a branch: the branch given back by name, 
   const h = output.failed_jobs[0].history;
   assert.strictEqual(h.verdict, 'flaky');
   assert.deepStrictEqual(h.evidence, {rule: 'alternated', branch: 'feature/x', times: 4});
-  assert.ok(output.summary.includes('; flaky: on feature/x this job switched between failing this way and passing 4 times in the compared runs'), output.summary);
+  // (the branch, which a pull request names, stays in the evidence: never quoted in the summary)
+  assert.ok(output.summary.includes('; flaky: this job switched between failing this way and passing 4 times on one branch (named in its evidence)'), output.summary);
+  assert.ok(!output.summary.includes('feature/x'), output.summary);
 });
 
 test('several flaky jobs sharing the evidence: "N flaky (the same commit passed in run X)"', async() => {
@@ -65,10 +67,16 @@ test('the one-job forms: its own re-run, and the short form where the full one w
   const coverage = {logsExpired: 0, logsTruncated: 0, logsUnavailable: [], capHit: false, historyRebuilt: false};
   const own = {verdict: 'flaky', count: 1, runIds: ['9'], firstSeen: {runId: '9', commit: S, createdAt: at(9)}, lastSeen: {runId: '9', commit: S, createdAt: at(9)}, why: null,
     evidence: {rule: 'same-commit-passed', commit: S, passed: [{runId: '9', createdAt: at(9), rerun: true}]}};
-  assert.ok(summaries.flaky('s', own, 10, coverage).includes('; flaky: this failure passed when its run was re-run, on the same commit'));
+  // (its own re-run only when the run that passed is the triaged one)
+  assert.ok(summaries.flaky('s', own, 10, coverage, '9').includes('; flaky: this failure passed when its run was re-run, on the same commit'));
+  const another = {...own, runIds: ['5', '9'], evidence: {rule: 'same-commit-passed', commit: S, passed: [{runId: '5', createdAt: at(5), rerun: true}]}};
+  const said = summaries.flaky('s', another, 10, coverage, '9');
+  assert.ok(!said.includes('this failure passed when its run was re-run'), said);
+  // (a re-run entry's date is its failed first attempt's: not said)
+  assert.ok(said.includes('; flaky: the same commit (c0ffee0) passed in run 5, so the same code both passed and failed here'), said);
   const big = {logsExpired: 5000, logsTruncated: 5000, logsUnavailable: Array.from({length: 50}, () => ({})), capHit: true, historyRebuilt: true};
   const other = {...own, evidence: {rule: 'same-commit-passed', commit: S, passed: [{runId: '2', createdAt: at(2)}, {runId: '4', createdAt: at(4)}]}};
-  const s = summaries.flaky('s', other, 100, big);
+  const s = summaries.flaky('s', other, 100, big, '9');
   assert.ok(s.length <= 520 && !s.includes('…'), s);
 });
 
@@ -78,4 +86,13 @@ test('the schema ties evidence to the flaky verdict', () => {
   const base = {job: 'j', step: null, first_error: null, history: {verdict: 'new', count: 1, runIds: ['1'], firstSeen: null, lastSeen: null, notCompared: 0, why: null}};
   assert.strictEqual(v({...base, history: {...base.history, evidence: {rule: 'alternated', branch: 'b', times: 2}}}), false, 'evidence on new');
   assert.strictEqual(v({...base, history: {...base.history, verdict: 'flaky', evidence: {rule: 'alternated', branch: 'b', times: 2}}}), true, JSON.stringify(v.errors));
+});
+
+test('the branch in the evidence is screened as every branch is: an address withheld, a branch redaction empties is none', async() => {
+  const runsOn = (branch) => {
+    const on = {branch};
+    return [run(5, 50, [job('lint', FMT)], on), ok(4, 40, on), run(3, 30, [job('lint', FMT)], on), ok(2, 20, on), run(1, 10, [job('lint', FMT)], on)];
+  };
+  const addressed = await go(world({runs: runsOn('x/someone@example.invalid')}), {runId: '5'});
+  assert.ok(!JSON.stringify(addressed.failed_jobs[0].history.evidence).includes('@example.invalid'), JSON.stringify(addressed.failed_jobs[0].history.evidence));
 });

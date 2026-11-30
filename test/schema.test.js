@@ -75,8 +75,10 @@ test('the output schema is an object of one of three closed shapes, closed all t
   const walk = (node, where) => {
     if (node == null || typeof node !== 'object') return;
     if (node.properties != null && node.additionalProperties !== false) open.push(where);
-    // (an if/then's `if` is a condition, not an object's shape: closed, it could never match)
-    for (const [k, v] of Object.entries(node)) if (k !== 'if') walk(v, `${where}.${k}`);
+    // (an if/then's `if` -- beside its then or else -- is a condition, not an
+    // object's shape: closed, it could never match)
+    const condition = node.then !== undefined || node.else !== undefined;
+    for (const [k, v] of Object.entries(node)) if (!(k === 'if' && condition)) walk(v, `${where}.${k}`);
   };
   walk(schema.output, 'output');
   assert.deepStrictEqual(open, []);

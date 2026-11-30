@@ -93,7 +93,9 @@ three shapes). The triage result has exactly these fields:
     run that passed when re-run), or `{rule: 'alternated', branch, times}` (the
     branch, redacted, where it switched most between failing this way and
     passing). The summary says it: for one flaky job, the run of the same
-    commit that passed (or its own re-run, or the branch); for several, "N
+    commit that passed (with its date, unless that run passed on a re-run, or
+    its own re-run), or that it alternated on one branch, never naming the
+    branch; for several, "N
     flaky (the same commit passed in run X)" when they all name the same run,
     "(each passed on the same commit in another compared run; see each job's
     evidence)" when they differ by run, and "(see each job's evidence)" when
