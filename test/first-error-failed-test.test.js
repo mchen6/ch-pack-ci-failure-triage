@@ -63,3 +63,30 @@ test('with no marked line (error-patterns before rules 6), the first error as be
     L('FAILED tests/x.py::test_y - assert 0', 'assert', {failedTest: true})];
   assert.strictEqual(firstErrorOf({failingStep: S, lines: mocha}), '1) suite: does a thing: -- TypeError: x is null');
 });
+
+test('a long name and a long error together never pass the 500 characters; a cut never splits a character', () => {
+  const lines = [L(`--- FAIL: TestX/${'n'.repeat(300)} (0.00s)`, 'error', {failedTest: true}), L(`    x_test.go:9: ${'e'.repeat(450)}`, 'assert')];
+  const first = firstErrorOf({failingStep: S, lines});
+  assert.ok(first.length <= 500, String(first.length));
+  const astral = [L(`--- FAIL: Test${'\ud83d\ude00'.repeat(300)} (0.00s)`, 'error', {failedTest: true}), L('    x_test.go:9: got 1', 'assert')];
+  const cut = firstErrorOf({failingStep: S, lines: astral});
+  assert.ok(cut.length <= 500 && !/[\ud800-\udbff](?![\udc00-\udfff])/.test(cut), cut.slice(0, 40));
+});
+
+// (end to end, through the real parts: error-patterns 0.4.0 marks the line, the job's first_error is it)
+test('through the chain: a job whose passing tests log errors on purpose is named by its failed test', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const {makeCtx} = require('./fake-ctx');
+  const {world, runnerLog} = require('./github');
+  const {triage} = require('../lib/chain');
+  const noise = Array.from({length: 60}, (v, n) => [`ERROR:root:Sample server failed to start. Error: example failure ${n}`, 'Traceback (most recent call last):',
+    `  File "/work/sample/server.py", line ${10 + n}, in start`, `RuntimeError: example failure ${n}`]).flat();
+  const failed = 'FAILED tests/widgets/tray_test.py::test_restore_ignores_state_while_hidden - AssertionError: assert False';
+  const log = runnerLog('Run make test', [...noise, '=========================== short test summary info ============================', failed]);
+  const at = (m) => `2026-11-10T00:${String(m).padStart(2, '0')}:00Z`;
+  const gh = world({runs: [{id: 2, conclusion: 'failure', at: at(20), branch: 'b', jobs: [{id: 20, name: 'test', step: 'Test', log}]}, {id: 1, conclusion: 'success', at: at(10), branch: 'b'}]});
+  const output = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false}, makeCtx(gh), {dataRoot: fs.mkdtempSync(path.join(os.tmpdir(), 'ch-fe-'))});
+  assert.strictEqual(output.failed_jobs[0].first_error, failed);
+});

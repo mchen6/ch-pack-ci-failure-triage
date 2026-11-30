@@ -899,7 +899,8 @@ const withAttempts = async(gh, dataRoot, {listed = {}, jobs = {}, input = {}} = 
   ctx.call = async(a, i) => {
     const o = await call(a, i);
     if (/githubService\.listRuns$/.test(a)) for (const r of o.output.runs) r.attempt = listed[r.runId] || 1;
-    if (/githubService\.failedJobs$/.test(a)) o.output.attempt = jobs[i.runId] || 1;
+    // (as ch-access-github 0.4.0 says it: no attempt when no job is listed)
+    if (/githubService\.failedJobs$/.test(a) && (o.output.attempt !== undefined || jobs[i.runId] !== undefined)) o.output.attempt = jobs[i.runId] || 1;
     return o;
   };
   return triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false, ...input}, ctx, {dataRoot});
@@ -1276,4 +1277,32 @@ test('a refused log leaves nothing in the cache, and none of its error in the an
   assert.ok(!fs.readdirSync(dataRoot, {recursive: true}).some((f) => String(f).endsWith('.json') && fs.readFileSync(path.join(dataRoot, String(f)), 'utf8').includes('"1/77"')));
   const next = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false}, makeCtx(gh()), {dataRoot});
   assert.deepStrictEqual([byName(next).test.verdict, byName(next).test.notCompared], ['new', 0], 'read when it can be');
+});
+
+// (the race stack's review: a re-run in progress whose jobs aren't created yet -- an empty listing, or one still
+// of the attempt before -- is no evidence of what it failed; a finished attempt with no job is)
+test('another run re-running at attempt 2 with no job yet is not compared, nor remembered', async() => {
+  const dataRoot = tmp();
+  const output = await withAttempts(world({runs: [target(), run(1, 10, [], {conclusion: null})]}), dataRoot, {listed: {1: 2}});
+  const h = byName(output).test;
+  assert.deepStrictEqual([h.verdict, h.notCompared], ['unknown', 1], JSON.stringify(h));
+  const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
+  assert.strictEqual(c.runs['1'], undefined, 'kept for nothing');
+});
+
+test('a triaged run listed at attempt 2 whose jobs are not listed yet is answered rerun-in-progress, in its own words', async() => {
+  const words = 'Run 2 is being re-run (attempt 2\'s jobs are not listed yet); ask again once it finishes.';
+  // (no job yet)
+  const empty = await withAttempts(world({runs: [run(2, 20, [], {conclusion: null}), ok(1, 10)]}), tmp(), {listed: {2: 2}});
+  assert.deepStrictEqual([empty.status, empty.run], ['rerun-in-progress', {id: '2', attempt: 2}]);
+  assert.ok(empty.summary.startsWith(words), empty.summary);
+  // (its jobs still of attempt 1)
+  const older = await withAttempts(world({runs: [run(2, 20, [job('test', FAIL('t one'))], {conclusion: null}), ok(1, 10)]}), tmp(), {listed: {2: 2}, jobs: {2: 1}});
+  assert.deepStrictEqual([older.status, older.run], ['rerun-in-progress', {id: '2', attempt: 2}]);
+  assert.ok(older.summary.startsWith(words), older.summary);
+});
+
+test('a finished attempt 2 with no job (a startup failure) is triaged, not answered as still running', async() => {
+  const output = await withAttempts(world({runs: [run(2, 20, [], {conclusion: 'startup_failure'}), ok(1, 10)]}), tmp(), {listed: {2: 2}});
+  assert.notStrictEqual(output.status, 'rerun-in-progress', output.summary);
 });
