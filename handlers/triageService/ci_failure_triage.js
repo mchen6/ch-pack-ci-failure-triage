@@ -1,6 +1,7 @@
 'use strict';
 // ch-pack-ci-failure-triage/triageService.ci_failure_triage: the tool ci_failure_triage
 // (a scenario's action is listed under its bare name; countinghouse LM1).
+const {MAX_WINDOW, DEFAULT_WINDOW} = require('../../lib/window');
 const {triage} = require('../../lib/chain');
 const {resolveRepo, isRepo} = require('../../lib/repo');
 
@@ -19,7 +20,6 @@ module.exports = async (input, ctx) => {
   // (a number too, as a model often sends an id: the final pass, A12)
   const runIdOk = (v) => (typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v)) || (Number.isSafeInteger(v) && v >= 1);
   if (i.run_id !== undefined && !runIdOk(i.run_id)) throw invalid(ctx, 'run_id must be a run id, as digits');
-  const {MAX_WINDOW, DEFAULT_WINDOW} = require('../../lib/window');
   if (i.window !== undefined && !intIn(i.window, 1, MAX_WINDOW)) throw invalid(ctx, `window must be an integer from 1 to ${MAX_WINDOW}`);
   if (i.max_logs !== undefined && !intIn(i.max_logs, 1, 50)) throw invalid(ctx, 'max_logs must be an integer from 1 to 50');
   if (i.owner_hint !== undefined && typeof i.owner_hint !== 'boolean') throw invalid(ctx, 'owner_hint must be true or false');

@@ -215,10 +215,22 @@ test('the window defaults to 100 and reaches 300 through listRuns', async () => 
     const ctx = makeCtx(world({runs}));
     const call = ctx.call;
     ctx.call = (address, args) => { if (/listRuns$/.test(address)) asked.push(args.limit); return call(address, args); };
-    return triage({repo: 'acme/widgets', ...input}, ctx).catch(() => null);
+    return triage({repo: 'acme/widgets', ...input}, ctx);
   };
   await listing({});
   await listing({window: 300});
   assert.deepStrictEqual(asked, [100, 300]);
   await assert.rejects(triage({repo: 'acme/widgets', window: 301}, makeCtx(world({runs}))), (err) => err.code === 'INPUT_REJECTED' && /from 1 to 300/.test(err.message));
+});
+
+// A window of 300 end to end, through every part the triage hops to (listRuns' pages, dedupe's group, report's
+// assemble): a signed failed job, recurring over 250 runs of the 300, is answered -- each part refused a window
+// past 100 before
+test('a window of 300 with a signed failed job is triaged through every part, never refused', async () => {
+  const at = (n) => `2026-11-10T${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}:00Z`;
+  const runs = Array.from({length: 300}, (_, n) => ({id: 300 - n, at: at(299 - n),
+    ...(n < 250 ? {conclusion: 'failure', jobs: [{id: 10000 + n, name: 't', step: 'Run x', log: runnerLog('Run x', ['boom'])}]} : {conclusion: 'success', jobs: []})}));
+  const {output} = await triage({repo: 'acme/widgets', window: 300, max_logs: 50}, makeCtx(world({runs})));
+  assert.strictEqual(output.run.id, '300');
+  assert.match(output.summary, /in the last 300 counted runs/);
 });
