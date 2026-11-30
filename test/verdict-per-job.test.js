@@ -1452,7 +1452,7 @@ const racing = async(gh, dataRoot, {listed = {}, again = {}, input = {}} = {}) =
 
 test('another failed run that lists no job, re-run meanwhile: not compared and not remembered in that call, nor the next', async() => {
   const dataRoot = tmp();
-  const {output, listings} = await racing(world({runs: [target(), run(1, 10, [job('test', FAIL('t one'))].slice(0, 0))]}), dataRoot,
+  const {output, listings} = await racing(world({runs: [target(), run(1, 10, [])]}), dataRoot,
     {again: {1: {attempt: 2, conclusion: null}}});
   const h = byName(output).test;
   assert.deepStrictEqual([h.verdict, h.notCompared], ['unknown', 1], JSON.stringify(h));
@@ -1489,4 +1489,35 @@ test('a cache signed under error-patterns\' rules 5 is rebuilt once under rules 
   assert.strictEqual(output.coverage.historyRebuilt, true);
   const again = await go(world({runs: runs()}), {}, dataRoot);
   assert.strictEqual(again.output.coverage.historyRebuilt, false, 'rebuilt once');
+});
+
+test('the confirming listRuns: a run gone from it is aged out of the window, not re-run', async() => {
+  // (run 2, the target, listed no job and is missing from the second answer: triaged as a startup failure)
+  const gh = world({runs: [run(2, 20, []), ok(1, 10)]});
+  const ctx = makeCtx(gh);
+  const call = ctx.call;
+  let n = 0;
+  ctx.call = async(a, i) => {
+    const o = await call(a, i);
+    if (/githubService\.listRuns$/.test(a) && ++n === 2) o.output.runs = o.output.runs.filter((r) => r.runId !== '2');
+    return o;
+  };
+  const output = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: tmp()});
+  assert.notStrictEqual(output.status, 'rerun-in-progress', output.summary);
+  assert.ok(output.summary.startsWith('The run failed before any job ran'), output.summary);
+});
+
+test('a conclusion turned in progress at the same attempt reads "not listed yet", never "attempt N started after it was listed"', async() => {
+  const {output} = await racing(world({runs: [run(2, 20, []), ok(1, 10)]}), tmp(), {again: {2: {attempt: 1, conclusion: null}}});
+  assert.strictEqual(output.status, 'rerun-in-progress');
+  assert.ok(output.summary.startsWith("Run 2 is being re-run (attempt 1's jobs are not listed yet)"), output.summary);
+});
+
+test('a gap kept without attempt numbers does not stick once a numbered attempt confirms the run', () => {
+  const {withEarlier, unseenBefore} = require('../lib/cache');
+  const noJobs = {noJobs: true, conclusion: 'failure', commit: 'c', createdAt: 't', attempt: 1};
+  const unnumbered = withEarlier(noJobs, {failedJobs: [], keyId: '0badc0de', conclusion: 'failure', commit: 'c', createdAt: 't'});
+  const numbered = withEarlier(unnumbered, {failedJobs: [], keyId: '0badc0de', conclusion: 'failure', commit: 'c', createdAt: 't', attempt: 1});
+  assert.strictEqual(numbered.gap, undefined, JSON.stringify(numbered));
+  assert.strictEqual(unseenBefore(numbered, 2), false);
 });
