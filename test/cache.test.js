@@ -13,20 +13,26 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ch-triage-'));
 const fileOf = (root) => path.join(root, 'acme__widgets', 'fingerprints.json');
 const seed = (root, runs) => { fs.mkdirSync(path.dirname(fileOf(root)), {recursive: true}); fs.writeFileSync(fileOf(root), JSON.stringify({version: 3, runs})); };
 
-test('a raw step is hashed through writeCache\'s merge, never by a read: another writer\'s entries survive', () => {
+// No step's name is kept, nor a plain digest of one (a name can hold its command, and a token in it, which a plain
+// SHA-256 could be searched for): an older pack's step -- raw, or hashed -- is dropped in memory by a read, and
+// on disk through writeCache's merge-and-read-back, never by a read; nothing reads it, so an old cache reads on.
+test('an older pack\'s step, raw or a plain digest, is dropped through writeCache\'s merge, never by a read; another writer\'s entries survive', () => {
   const root = tmp();
-  seed(root, {1: {jobId: 1, signature: 'a'.repeat(64), step: 'Run git push secret', commit: 'c', createdAt: 't'}});
+  const digest = require('crypto').createHash('sha256').update('Run deploy --key k9').digest('hex');
+  seed(root, {1: {jobId: 1, signature: 'a'.repeat(64), step: 'Run git push secret', commit: 'c', createdAt: 't'},
+    2: {jobId: 2, signature: 'b'.repeat(64), step: digest, commit: 'c', createdAt: 't'}});
   const c = readCache('acme/widgets', root);
-  assert.ok(/^[0-9a-f]{64}$/.test(c.runs[1].step), 'hashed in memory');
+  assert.deepStrictEqual(['1', '2'].map((k) => 'step' in c.runs[k]), [false, false], 'dropped in memory');
+  assert.deepStrictEqual(['1', '2'].map((k) => c.runs[k].signature), ['a'.repeat(64), 'b'.repeat(64)], 'the rest read on');
   assert.ok(fs.readFileSync(fileOf(root), 'utf8').includes('Run git push secret'), 'a read writes nothing');
-  writeCache('acme/widgets', {2: {jobId: 2, signature: 'b'.repeat(64), step: null, commit: 'd', createdAt: 'u'}}, root);
-  const after = JSON.parse(fs.readFileSync(fileOf(root), 'utf8'));
-  assert.deepStrictEqual(Object.keys(after.runs).sort(), ['1', '2']);
-  assert.ok(!fs.readFileSync(fileOf(root), 'utf8').includes('Run git push secret'));
+  writeCache('acme/widgets', {3: {jobId: 3, signature: 'c'.repeat(64), commit: 'd', createdAt: 'u'}}, root);
+  const after = fs.readFileSync(fileOf(root), 'utf8');
+  assert.deepStrictEqual(Object.keys(JSON.parse(after).runs).sort(), ['1', '2', '3']);
+  assert.ok(!after.includes('Run git push secret') && !after.includes(digest) && !after.includes('"step"'), after);
   // and a scrub alone: written with no fresh entries, merged and read back
-  seed(root, {3: {jobId: 3, signature: 'a'.repeat(64), step: 'Run raw', commit: 'c', createdAt: 't'}});
+  seed(root, {4: {jobId: 4, signature: 'a'.repeat(64), step: 'Run raw', commit: 'c', createdAt: 't'}});
   assert.strictEqual(writeCache('acme/widgets', {}, root, {scrub: true}), true);
-  assert.ok(!fs.readFileSync(fileOf(root), 'utf8').includes('Run raw'));
+  assert.ok(!fs.readFileSync(fileOf(root), 'utf8').includes('"step"'));
 });
 
 test('a cache write whose cleanup fails costs nothing: no throw', () => {

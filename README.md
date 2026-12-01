@@ -279,8 +279,8 @@ The pack's own words in the summary say the gaps when there are any.
   other commits it failed on. It is a suggestion, and there is no blame call.
 - The cache, `/data/<owner>__<name>/fingerprints.json`, holds run ids,
   job ids, signatures, commit SHAs, dates, GitHub's conclusions, the error
-  lines by the pack's keyed hash, sha256 hashes of step names, and job names
-  by the pack's keyed hash; never a raw line or a token. It remembers logs that
+  lines by the pack's keyed hash, and job names by the pack's keyed hash; no
+  step's name, nor a hash of one, and never a raw line or a token. It remembers logs that
   have expired or had nothing to compare, failed runs that had no job, and the jobs a run failed before
   it was re-run. A second call fetches only the logs it has not read, plus
   the triaged run's for their error lines, and lists a run's jobs again when
@@ -408,10 +408,11 @@ Three facts you can check on your own machine, with your ch-local home as
     SHA, the time, a short id of the key, and the attempt number when GitHub
     gives it. A job's entry holds its id, commit SHA and time, and the
     failure's signature with the `algorithm` that signed it.
-  - The step's name is kept as a SHA-256 hash, not keyed, so a step name you
-    already know can be confirmed by hashing it. The error lines and the
-    signature are kept by the pack's keyed hash. Job names, and
-    step names over 200 characters, are hashed with the pack's key.
+  - No step's name is kept, nor a hash of one; a cache an older version wrote
+    loses its step hashes the next time it is written. The error lines and
+    the signature are kept by the pack's keyed hash. Job names are hashed with
+    the pack's key, and a step name over 200 characters reaches the other
+    parts only as the pack's keyed hash.
   - Some entries carry flags: `noJobs` for a failed run with no job, `earlier`
     and `lost` for jobs an earlier attempt of the run failed (`earlier` holds
     their ids), `notFailed` for a run that was a success when listed, `gap`
@@ -421,7 +422,7 @@ Three facts you can check on your own machine, with your ch-local home as
   - Beside the caches are the pack's key, `/data/.pack-key` (above). A cache
     that could not be read, or one of an older version, is moved aside as
     `fingerprints.json.unreadable-<time>`; an older version's step names are
-    hashed first, and otherwise it holds whatever that file held.
+    taken out first, and otherwise it holds whatever that file held.
   - `find <home>/module_data \( -name 'fingerprints.json*' -o -name .pack-key \)`
     lists them all.
 - **Usage is recorded on this machine**, in `<home>/store/usage`. `node

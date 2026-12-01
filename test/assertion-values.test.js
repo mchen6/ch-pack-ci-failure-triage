@@ -344,7 +344,7 @@ const answered = async (lines, blocks, {jobs = 1, redactToo} = {}) => {
       while (input.steps[at].lines.length <= l.index) input.steps[at].lines.push('');
       input.steps[at].lines[l.index] = l.text;
     }
-    return {output: {failingStep: STEP, truncated: false, rules: r.output.rules, lines: lines.map((l) => ({step: STEP, kind: 'error', source: {step: at}, ...l})), details: {blocks: blocks.map((b) => ({step: STEP, cut: false, ...b, places: b.places || b.values.map(() => -1)})), omittedBlocks: 0}}};
+    return {output: {failingStep: STEP, failingStepSource: {step: at}, truncated: false, rules: r.output.rules, lines: lines.map((l) => ({step: STEP, kind: 'error', source: {step: at}, ...l})), details: {blocks: blocks.map((b) => ({step: STEP, cut: false, ...b, places: b.places || b.values.map(() => -1)})), omittedBlocks: 0}}};
   };
   return triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: tmp()});
 };
