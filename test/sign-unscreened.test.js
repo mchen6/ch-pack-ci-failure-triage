@@ -60,3 +60,22 @@ test('no plain hash of an unscreened line is kept: the cache\'s line hashes are 
     assert.ok(!kept.includes(crypto.createHash('sha256').update(t).digest('hex')), t);
   }
 });
+
+test('an older entry\'s plain line hashes leave the cache: never read, and a known line could be confirmed by them', async () => {
+  const line = '  could not connect to the queue';
+  const dataRoot = home(7);
+  const runs = () => [runOf(30, 100, fail(line)), runOf(29, 99, fail(line))];
+  await go(runs(), dataRoot);
+  const file = path.join(dataRoot, 'acme__widgets', 'fingerprints.json');
+  const c = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const plain = crypto.createHash('sha256').update(line).digest('hex');
+  // (an older run, never listed again, so never read again: its entries as an
+  // older pack wrote them)
+  const jobKey = Object.keys(c.runs).find((k) => k.startsWith('29/'));
+  c.runs['5'] = {...c.runs['29']};
+  c.runs[`5/${jobKey.slice(3)}`] = {...c.runs[jobKey], algorithm: c.runs[jobKey].algorithm.replace(/\+src\d+/, ''), errorLineHashes: [plain]};
+  fs.writeFileSync(file, JSON.stringify(c));
+  await go([runOf(31, 101, fail(line)), ...runs()], dataRoot);
+  assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).runs['5'] != null, 'the older run is still kept');
+  assert.ok(!fs.readFileSync(file, 'utf8').includes(plain), 'a plain line hash left on disk');
+});
