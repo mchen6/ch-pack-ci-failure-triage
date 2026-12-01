@@ -79,9 +79,9 @@ test('the declared input takes no arguments, or the five optional ones', () => {
 // Reviewer, #1: the output schema guarantees the shape: an object at the root
 // (MCP's outputSchema), one of the four answers (run-not-failed since the
 // final pass, A7; rerun-in-progress since the attempt race), every object closed.
-test('the output schema is an object of one of four closed shapes, closed all the way down', () => {
+test('the output schema is an object of one of five closed shapes, closed all the way down', () => {
   assert.strictEqual(schema.output.type, 'object');
-  assert.strictEqual(schema.output.oneOf.length, 4);
+  assert.strictEqual(schema.output.oneOf.length, 5);
   const open = [];
   const walk = (node, where) => {
     if (node == null || typeof node !== 'object') return;
@@ -94,9 +94,9 @@ test('the output schema is an object of one of four closed shapes, closed all th
   walk(schema.output, 'output');
   assert.deepStrictEqual(open, []);
   const shapes = schema.output.oneOf.map((s) => Object.keys(s.properties).join(','));
-  assert.deepStrictEqual(shapes, ['summary,run,failed_jobs,passed_jobs,errors,history,owner_hint,coverage', 'status,summary,lastSuccess,coverage', 'status,summary,run,coverage', 'status,summary,run,coverage']);
-  // (the last two told apart by their status)
-  assert.deepStrictEqual(schema.output.oneOf.slice(2).map((s) => s.properties.status.enum), [['run-not-failed'], ['rerun-in-progress']]);
+  assert.deepStrictEqual(shapes, ['summary,run,failed_jobs,passed_jobs,errors,history,cancelled_since,owner_hint,coverage', 'status,summary,lastSuccess,coverage', 'status,summary,run,coverage', 'status,summary,run,cancelled_jobs,coverage', 'status,summary,run,coverage']);
+  // (the last three told apart by their status)
+  assert.deepStrictEqual(schema.output.oneOf.slice(2).map((s) => s.properties.status.enum), [['run-not-failed'], ['run-cancelled'], ['rerun-in-progress']]);
 });
 
 test('the action is ci_failure_triage, the tool name the model sees', () => {
