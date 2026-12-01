@@ -325,9 +325,11 @@ A failure that happened before can still read as `new` in these cases:
   error lines. When a second failure in the same step adds error lines, for
   example a second test failing beside it, the signature usually differs from
   the one from the runs where it failed alone, so it can read as `new`.
-- **With a random word.** A failing line that names a random word (a generated
-  temporary file's name, say, or one of letters only) still changes the
-  signature, so a recurring failure can read as new.
+- **With a random word.** A failing line that names a random word that reads
+  like an ordinary one, or a generated temporary file's name, still changes
+  the signature, so a recurring failure can read as new. A random word that
+  doesn't read like one is withheld before the signature is made, so it
+  doesn't.
 - **After the failing step is renamed.** The step's name is part of the
   signature, so the same failure under a renamed step reads as `new`.
 
