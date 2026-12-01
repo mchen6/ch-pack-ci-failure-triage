@@ -201,12 +201,8 @@ test('two failures whose failing step names differ only in a value the screen wi
   assert.strictEqual(apart.length, 2);
   assert.notStrictEqual(apart[0][1], apart[1][1], 'signed alike');
   for (const v of [a, b]) assert.ok(!cacheOf(dataRoot).includes(v), v);
-  // (nowhere in the answer but GitHub's own step name, failed_jobs[].step and run.step, which the pack shows as
-  // GitHub names it: screened in a change of its own)
-  const rest = JSON.parse(JSON.stringify(output));
-  delete rest.run.step;
-  for (const j of rest.failed_jobs) delete j.step;
-  assert.ok(!JSON.stringify(rest).includes(a), JSON.stringify(rest).slice(0, 400));
+  // (nowhere in the answer, its step names included)
+  assert.ok(!JSON.stringify(output).includes(a), JSON.stringify(output).slice(0, 400));
   // (and one name alike, both times: signed alike)
   const again = await go([stepRun(30, 100, `Run deploy --key ${a}`), stepRun(29, 99, `Run deploy --key ${a}`)]);
   const alike = signaturesOf(again.dataRoot);
@@ -247,3 +243,98 @@ test('two steps whose names screen alike: the first error is the failing step\'s
   assert.strictEqual(firstErrorOf({failingStep: S, failingStepSource: {step: 2}, lines}), 'Error: from the second deploy');
   assert.strictEqual(firstErrorOf({failingStep: S, failingStepSource: {step: 0}, lines}), 'Error: from the first deploy');
 });
+
+// The answer's own step name (run.step, failed_jobs[].step): never a run step's command as GitHub names it. Read,
+// it is error-patterns' screened name for the failed step; unread, a run step's label and a placeholder; a step
+// given its own `name:` shows that name when its log isn't read. (The reviewer's repro.)
+test('a value in a run step\'s command reaches no part of the answer, failed_jobs and run.step included: the log read (screened) or not (a placeholder)', async () => {
+  const v = mixed('step-answer');
+  const name = `Run deploy --key ${v}`;
+  const read = (await go([stepRun(30, 100, name)])).output;
+  assert.ok(!JSON.stringify(read).includes(v), JSON.stringify(read).slice(0, 600));
+  assert.strictEqual(read.run.step, 'Run deploy --key <withheld>');
+  assert.strictEqual(read.failed_jobs[0].step, 'Run deploy --key <withheld>');
+  for (const log of ['expired', 'unavailable']) {
+    const unread = {id: 29, conclusion: 'failure', at: at(99), jobs: [{id: 290, name: 'deploy', step: name, log}]};
+    const {output} = await go([stepRun(30, 100, name), unread]);
+    assert.ok(!JSON.stringify(output).includes(v), `${log}: ${JSON.stringify(output).slice(0, 600)}`);
+  }
+  // (the triaged job's own log unread: run.step and its job's step are the placeholder)
+  const own = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', step: name, log: 'expired'}]}]);
+  assert.ok(!JSON.stringify(own.output).includes(v), JSON.stringify(own.output).slice(0, 600));
+  assert.deepStrictEqual([own.output.run.step, own.output.failed_jobs[0].step], ['Run (command not shown)', 'Run (command not shown)']);
+});
+
+// (a log of steps, in order: each a group header, a run step's command echoed in cyan; then a post step's cleanup)
+const stepsLog = (steps) => steps.flatMap(([header, lines]) => [`##[group]${header}`, ...(header.startsWith('Run ') ? [`\x1b[36;1m${header.slice(4)}\x1b[0m`] : []), '##[endgroup]', ...lines])
+  .concat('##[error]Process completed with exit code 1.', 'Post job cleanup.').map((l, i) => `2026-11-10T07:31:${String(i % 60).padStart(2, '0')}.0000000Z ${l}`).join('\n');
+// (GitHub's steps as it lists them: Set up job, the job's, a post step, Complete job)
+const listed = (...mine) => [{name: 'Set up job', conclusion: 'success'}, ...mine, {name: 'Post Run actions/checkout@v4', conclusion: 'success'}, {name: 'Complete job', conclusion: 'success'}];
+const shownFor = async (job) => {
+  const {output} = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', ...job}]}]);
+  return [output.run.step, output.failed_jobs[0].step];
+};
+const QUEUE = fail('  could not connect to the queue');
+
+test('a step given its own name: shown by that name when its log isn\'t read, or when error-patterns\' pick isn\'t GitHub\'s failed step; by error-patterns\' screened name when it is', async () => {
+  assert.deepStrictEqual(await shownFor({step: 'Deploy to staging', log: 'expired'}), ['Deploy to staging', 'Deploy to staging']);
+  // (GitHub's ran steps -- Set up job, the post step and Complete job aside -- against the log's command steps:
+  // one each, so placed alike: confirmed)
+  const one = {step: 'Deploy to staging', steps: listed({name: 'Deploy to staging', conclusion: 'failure'}), log: stepsLog([['Run ./deploy.sh staging', QUEUE]])};
+  assert.deepStrictEqual(await shownFor(one), ['Run ./deploy.sh staging', 'Run ./deploy.sh staging']);
+  // (two command steps in the log for GitHub's one: error-patterns guesses, unconfirmed: the name)
+  const two = {step: 'Deploy to staging', steps: listed({name: 'Deploy to staging', conclusion: 'failure'}), log: stepsLog([['Run npm ci', ['npm ERR! warn']], ['Run ./deploy.sh staging', QUEUE]])};
+  assert.deepStrictEqual(await shownFor(two), ['Deploy to staging', 'Deploy to staging']);
+});
+
+test('the second of two run steps of one name fails: placed by name, the j-th of it, and shown screened, its own lines first', async () => {
+  const job = {step: 'Run npm test', steps: listed({name: 'Run npm test', conclusion: 'success'}, {name: 'Run npm test', conclusion: 'failure'}),
+    log: stepsLog([['Run npm test', ['Error: an earlier, passing run said this']], ['Run npm test', QUEUE]])};
+  const {output} = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', ...job}]}]);
+  assert.deepStrictEqual([output.run.step, output.failed_jobs[0].step], ['Run npm test', 'Run npm test']);
+  // (the failed step's own first error, never the passing one's)
+  assert.strictEqual(output.failed_jobs[0].first_error, 'FAIL docs/guide.md:339');
+});
+
+test('a timed-out step, a later step failing: GitHub\'s failed step is the timed-out one, never the later one\'s screened name', async () => {
+  const job = {step: 'Deploy', steps: listed({name: 'Deploy', conclusion: 'timed_out'}, {name: 'Upload logs', conclusion: 'failure'}),
+    log: stepsLog([['Run ./deploy.sh', ['still waiting']], ['Run actions/upload-artifact@v4', QUEUE]])};
+  assert.deepStrictEqual(await shownFor(job), ['Deploy', 'Deploy']);
+});
+
+test('an error-patterns older than rules 9 gives the header unscreened: never shown, the unread forms instead', async () => {
+  const v = mixed('rules-8');
+  const name = `Run deploy --key ${v}`;
+  const extract = (r) => ({...r, output: {...r.output, rules: 8, failingStep: name, lines: r.output.lines.map((l) => ({...l, step: name}))}});
+  const {output} = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', step: name, steps: listed({name, conclusion: 'failure'}), log: stepsLog([[name, QUEUE]])}]}], home(7), {extract});
+  assert.deepStrictEqual([output.run.step, output.failed_jobs[0].step], ['Run (command not shown)', 'Run (command not shown)']);
+});
+
+test('a step GitHub marks timed out: never placed by error-patterns\' conclusions, so a run step shows the placeholder', async () => {
+  const v = mixed('timed-out');
+  const name = `Run deploy --key ${v}`;
+  const job = {step: name, steps: listed({name, conclusion: 'timed_out'}), log: stepsLog([[name, QUEUE]])};
+  const shown = await shownFor(job);
+  assert.deepStrictEqual(shown, ['Run (command not shown)', 'Run (command not shown)']);
+});
+
+test('a run step whose command looks like an action\'s name, its ref not a version tag (a commit\'s 40 hex too): the placeholder', async () => {
+  for (const name of ['Run tools/release@prod-token-abc', 'Run ./scripts/deploy.sh@prod', 'Run bin/push@main', `Run deploy/push@${'a1'.repeat(20)}`]) {
+    assert.deepStrictEqual(await shownFor({step: name, log: 'expired'}), ['Run (command not shown)', 'Run (command not shown)'], name);
+  }
+  for (const name of ['Run actions/checkout@v4', 'Run actions/setup-node@v4.1.0', 'Run acme/tools/lint@v2']) {
+    assert.deepStrictEqual(await shownFor({step: name, log: 'expired'}), [name, name], name);
+  }
+});
+
+test('another failed job of the run whose log isn\'t read: a run step\'s command never shown', async () => {
+  const v = mixed('second-job');
+  const name = `Run deploy --key ${v}`;
+  const r = {id: 30, conclusion: 'failure', at: at(100), jobs: [
+    {id: 300, name: 'test', step: 'Run npm test', log: headerLog('Run npm test', fail('  could not connect to the queue'))},
+    {id: 301, name: 'deploy', step: name, log: 'unavailable'}]};
+  const {output} = await go([r]);
+  assert.ok(!JSON.stringify(output).includes(v), JSON.stringify(output.failed_jobs));
+  assert.strictEqual(output.failed_jobs.find((j) => j.job === 'deploy').step, 'Run (command not shown)');
+});
+

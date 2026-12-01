@@ -76,7 +76,10 @@ function world({runs, commits = {}}) {
       // (each job at the run's own attempt, as GitHub's latest listing gives it; attempt: null, none given)
       const at = run.attempt === null ? {} : {run_attempt: run.attempt || 1};
       const jobs = (run.jobs || []).map((j) => ({...jobTemplate, id: j.id, run_id: run.id, ...at, name: j.name, conclusion: 'failure',
-        steps: [{name: 'Set up job', status: 'completed', conclusion: 'success', number: 1}, {name: j.step, status: 'completed', conclusion: 'failure', number: 2}]}))
+        // (a job's own steps when it gives them, [{name, conclusion}], as GitHub lists them: Set up job, post steps,
+        // Complete job included)
+        steps: Array.isArray(j.steps) ? j.steps.map((st, i) => ({status: 'completed', number: i + 1, ...st}))
+          : [{name: 'Set up job', status: 'completed', conclusion: 'success', number: 1}, {name: j.step, status: 'completed', conclusion: 'failure', number: 2}]}))
         // (a run's jobs that passed, by name, listed after its failed ones)
         .concat((run.passed || []).map((name, n) => ({...jobTemplate, id: Number(`${run.id}9${n}`), run_id: run.id, ...at, name, conclusion: 'success',
           steps: [{name: 'Set up job', status: 'completed', conclusion: 'success', number: 1}]})));
