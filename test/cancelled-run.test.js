@@ -162,6 +162,11 @@ test('with no failed run, the cancelled run\'s listing refused: the answer is as
     const output = await goGithub(runs, (tool, args) => (tool === 'actions_list' && args.method === 'list_workflow_jobs' && String(args.resource_id) === '904'
       ? refused(`failed to list workflow jobs: GET https://github.invalid/repos/acme/widgets/actions/runs/904/jobs: ${status} []`) : null));
     assert.strictEqual(output.status, 'no-failed-run', JSON.stringify(output));
+    // (and said: the coverage and the sentence agree)
+    assert.ok(output.summary.includes(status.startsWith('429')
+      ? "GitHub answered with a rate limit before a cancelled run's job list was read, so whether a job of it ran a step isn't known."
+      : "A cancelled run's job list could not be read, so whether a job of it ran a step isn't known (coverage says which)."), output.summary);
+    assert.strictEqual(output.coverage.capHit, status.startsWith('429'));
   }
   const cancel = Object.assign(new Error('cancelled'), {code: 'RUNTIME_CANCELLED'});
   await assert.rejects(goCtx(withCall(runs, (a, input, call) => { if (/githubService\.jobLog$/.test(a)) throw cancel; return call(a, input); })), (e) => e === cancel);
@@ -246,5 +251,40 @@ test('more jobs ran than are shown: the summary says how many, and that the ones
 test('past the 20 cancelled jobs GitHub\'s listing gives the pack, the count is a lower bound: at least', async () => {
   const jobs = Array.from({length: 22}, (_, i) => cancelledJob('2026-12-01T18:35:00Z', {id: 7100 + i, name: `shard ${i}`}));
   const {output} = await go([{...recorded(46714454094, 100, null), jobs}], {runId: '46714454094'});
-  assert.ok(output.summary.startsWith('The run was cancelled, not failed: at least 20 of its jobs ran a step before they were cancelled; the 3 that ran longest, in cancelled_jobs, ran 10 min, 10 min and 10 min'), output.summary);
+  assert.ok(output.summary.startsWith('The run was cancelled, not failed: at least 20 of its jobs ran a step before they were cancelled; of the first 20 GitHub lists, the 3 that ran longest, in cancelled_jobs, ran 10 min, 10 min and 10 min (their names, the steps they were in and their last lines are there).'), output.summary);
+});
+
+// (the review's findings on the third round, each pinned)
+test('a read made ahead that the runtime refused, the triage going on past it, is no limit reached: cancelled_since is read, and no limit said', async () => {
+  const {sha} = require('./github');
+  const runs = [recorded(901, 60, '2026-12-01T19:25:13Z', {branch: 'main'}), failedRun(900, 50, {sha: sha(900)}), failedRun(899, 40, {sha: sha(899)})];
+  const ctx = makeCtx(world({runs, commits: {[sha(900)]: 'octocat', [sha(899)]: 'octocat'}}));
+  const call = ctx.call;
+  let refusedRead = 0;
+  ctx.call = (a, input) => {
+    if (/githubService\.runCommits$/.test(a) && input.commit === sha(900)) { refusedRead++; return Promise.reject(Object.assign(new Error('busy'), {code: 'RUNTIME_BUSY'})); }
+    return call(a, input);
+  };
+  const output = await goCtx(ctx, {ownerHint: true});
+  assert.strictEqual(output.run.id, '900');
+  assert.strictEqual(refusedRead, 1, 'the read made ahead was refused');
+  assert.strictEqual(output.coverage.capHit, false, JSON.stringify(output.coverage));
+  assert.ok(!output.summary.includes('a limit was reached'), output.summary);
+  assert.strictEqual(output.cancelled_since.length, 1);
+});
+
+test('a shown job GitHub gave no times for: no order claimed', async () => {
+  const jobs = [12, 4, null, null, 3].map((m, i) => cancelledJob(m == null ? null : `2026-12-01T18:${String(25 + m).padStart(2, '0')}:00Z`, {id: 7200 + i, name: `shard ${i}`}));
+  const {output} = await go([{...recorded(46714454094, 100, null), jobs}], {runId: '46714454094'});
+  assert.deepStrictEqual(output.cancelled_jobs.map((e) => e.ran_seconds), [720, 240, 180]);
+  const untimed = [12, null, null, null].map((m, i) => cancelledJob(m == null ? null : `2026-12-01T18:${String(25 + m).padStart(2, '0')}:00Z`, {id: 7300 + i, name: `shard ${i}`}));
+  const {output: some} = await go([{...recorded(46714454094, 100, null), jobs: untimed}], {runId: '46714454094'});
+  assert.ok(some.summary.startsWith('The run was cancelled, not failed: 4 of its jobs ran a step before they were cancelled; the 3 in cancelled_jobs ran 12 min, an unknown time and an unknown time (their names,'), some.summary);
+});
+
+test('a cancelled job\'s name cut for the answer never splits a character', async () => {
+  const long = `${'x'.repeat(198)}\u{1F600}${'y'.repeat(20)}`;
+  const {output} = await go([{...recorded(46714454094, 100, null), jobs: [cancelledJob('2026-12-01T18:35:00Z', {name: long, log: 'unavailable'})]}], {runId: '46714454094'});
+  const [u] = output.coverage.logsUnavailable;
+  assert.ok(u.job.endsWith('\u{1F600}…') && Array.from(u.job).length === 200, JSON.stringify(u.job.slice(-4)));
 });

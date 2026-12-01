@@ -1097,7 +1097,7 @@
                 },
                 "minItems": 1,
                 "maxItems": 3,
-                "title": "the jobs that ran a step before they were cancelled, at most 3: the ones that ran longest, longest first"
+                "title": "the jobs that ran a step before they were cancelled, at most 3: the ones that ran longest of the first 20 GitHub lists, longest first (a job GitHub gave no times for last)"
               },
               "coverage": {
                 "type": "object",
