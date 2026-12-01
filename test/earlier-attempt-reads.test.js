@@ -225,3 +225,16 @@ test('the attempt before cached, its job signed under another algorithm: read ag
   assert.ok(gh.seen.some((s) => s.tool === 'get_job_logs' && s.args.job_id === 81), 'read again');
   assert.deepStrictEqual([h(again).verdict, h(again).earlierAttempt], ['new', true]);
 });
+
+// Another failed run at attempt 2 or later whose attempt before the cache never saw: GitHub lists its latest attempt
+// only, so an earlier attempt that failed this job the same way is not known. It is not compared for the job, as the
+// triaged run's own gap is read: never "new" on it. At attempt 1, compared as before.
+test('another failed run at attempt 2, its attempt 1 never seen: not compared for the job, so unknown, never new', async () => {
+  const lint = (id, attempt) => ({id, conclusion: 'failure', at: '2026-11-06T10:00:00Z', ...(attempt != null ? {attempt} : {}),
+    jobs: [{id: id * 10 + 1, name: 'Lint', step: 'Run lint', log: runnerLog('Run lint', ['Error: lint failed'])}]});
+  let out = await ask(world({runs: [picked, lint(6, 2), pass(4, '2026-11-04T10:00:00Z')]}), root());
+  assert.deepStrictEqual([h(out).verdict, h(out).why, h(out).notCompared], ['unknown', 'history_not_compared', 1]);
+  // (at attempt 1: nothing before it, compared as before)
+  out = await ask(world({runs: [picked, lint(6, 1), pass(4, '2026-11-04T10:00:00Z')]}), root());
+  assert.deepStrictEqual([h(out).verdict, h(out).notCompared], ['new', 0]);
+});
