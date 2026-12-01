@@ -48,7 +48,7 @@
     ]
   },
   "devDependencies": {
-    "@countinghouse/ch-access-github": "file:test/fixtures/parts/countinghouse-ch-access-github-0.4.0.tgz",
+    "@countinghouse/ch-access-github": "file:test/fixtures/parts/countinghouse-ch-access-github-0.5.0.tgz",
     "@countinghouse/ch-step-dedupe": "file:test/fixtures/parts/countinghouse-ch-step-dedupe-0.2.0.tgz",
     "@countinghouse/ch-step-error-patterns": "file:test/fixtures/parts/countinghouse-ch-step-error-patterns-0.5.0.tgz",
     "@countinghouse/ch-step-failure-signature": "file:test/fixtures/parts/countinghouse-ch-step-failure-signature-0.2.2.tgz",
@@ -56,7 +56,7 @@
     "@countinghouse/ch-step-owner-hint": "file:test/fixtures/parts/countinghouse-ch-step-owner-hint-0.1.2.tgz",
     "@countinghouse/ch-step-redact": "file:test/fixtures/parts/countinghouse-ch-step-redact-0.2.4.tgz",
     "@countinghouse/ch-step-report": "file:test/fixtures/parts/countinghouse-ch-step-report-0.5.0.tgz",
-    "countinghouse": "git+https://github.com/mchen6/countinghouse.git#4e1380d47538e8c43b207fb0c8656a98ecfa9858"
+    "countinghouse": "git+https://github.com/mchen6/countinghouse.git#7965c3a7fdb3c10da0cf8a955a515f20c3c49c35"
   },
   "allowScripts": {
     "dtrace-provider": false,
