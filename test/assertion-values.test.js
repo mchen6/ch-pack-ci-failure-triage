@@ -335,7 +335,16 @@ const answered = async (lines, blocks, {jobs = 1, redactToo} = {}) => {
     const r = await call(address, input);
     if (address === ADDRESSES.redact && redactToo !== undefined) return {output: {...r.output, lines: r.output.lines.map(redactToo)}};
     if (address !== ADDRESSES.extract || !Array.isArray(input.steps) || input.steps.length === 0) return r;
-    return {output: {failingStep: STEP, truncated: false, rules: r.output.rules, lines: lines.map((l) => ({step: STEP, kind: 'error', ...l})), details: {blocks: blocks.map((b) => ({step: STEP, cut: false, ...b, places: b.places || b.values.map(() => -1)})), omittedBlocks: 0}}};
+    // (each line given is placed in what the pack handed the part, at its
+    // step and index, and named there by its source: the pack refuses a line
+    // it can't place)
+    const named = input.steps.findIndex((s) => s.name === STEP);
+    const at = named === -1 ? input.steps.length - 1 : named;
+    for (const l of lines) {
+      while (input.steps[at].lines.length <= l.index) input.steps[at].lines.push('');
+      input.steps[at].lines[l.index] = l.text;
+    }
+    return {output: {failingStep: STEP, truncated: false, rules: r.output.rules, lines: lines.map((l) => ({step: STEP, kind: 'error', source: {step: at}, ...l})), details: {blocks: blocks.map((b) => ({step: STEP, cut: false, ...b, places: b.places || b.values.map(() => -1)})), omittedBlocks: 0}}};
   };
   return triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: tmp()});
 };

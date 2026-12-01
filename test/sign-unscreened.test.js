@@ -146,3 +146,8 @@ test('an older entry\'s plain line hashes and signature leave the cache: a known
   assert.ok(!fs.readFileSync(file, 'utf8').includes(plain), 'a plain line hash left on disk');
   assert.ok(!fs.readFileSync(file, 'utf8').includes(plainSignature), 'a plain signature left on disk');
 });
+
+test('the triaged run\'s own log with a line error-patterns can\'t place: the call is refused, PART_ANSWER_UNPLACED', async () => {
+  const extract = (r) => ({...r, output: {...r.output, lines: r.output.lines.map((l) => ({...l, source: {step: 99}}))}});
+  await assert.rejects(go([runOf(30, 100, fail('  could not connect to the queue'))], home(7), {extract}), (err) => err.code === 'PART_ANSWER_UNPLACED' && /reinstall the pack$/.test(err.message));
+});
