@@ -264,3 +264,10 @@ test('another failed run at attempt 2 that failed the job another way there, its
   const out = await ask(world({runs: [picked, other, pass(4, '2026-11-04T10:00:00Z')]}), root());
   assert.deepStrictEqual([h(out).verdict, h(out).why], ['unknown', 'history_not_compared']);
 });
+
+test('another failed run at attempt 3, its attempts before never seen: not compared, and no listing spent on it (one attempt\'s read can\'t say them all)', async () => {
+  const gh = world({runs: [picked, lint(6, 3, [{attempt: 1, passed: [JOB]}, {attempt: 2, passed: [JOB]}]), pass(4, '2026-11-04T10:00:00Z')]});
+  const out = await ask(gh, root());
+  assert.deepStrictEqual([h(out).verdict, h(out).why, h(out).notCompared], ['unknown', 'history_not_compared', 1]);
+  assert.deepStrictEqual(allListings(gh), [], 'no attempt read');
+});
