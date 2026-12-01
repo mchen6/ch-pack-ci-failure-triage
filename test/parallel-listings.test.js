@@ -265,7 +265,10 @@ test('a FAIL\'s message that differs only in what changes per run keeps a failur
     assert.strictEqual(output.failed_jobs[0].history.verdict, 'recurring', a);
   }
   // (error-patterns' rules 7 screens a word with no vowel in every error
-  // line, so it keeps the failure recurring too)
+  // line, so it keeps the failure recurring too. Pinned as it is now, not as
+  // intended: two different failures that differ only in such a word read
+  // recurring too (README, "Beside a withheld name"), and a follow-up that
+  // signs the unscreened text reverses this, reading it new as on rules 6.)
   const plain = await go(world({runs: [runOf(30, 100, fail('  worker nqzvbx crashed')), runOf(29, 99, fail('  worker hjtrlk crashed'))]}), {});
   assert.strictEqual(plain.output.failed_jobs[0].history.verdict, 'recurring');
   // (the known limits, shared with every error line: a random word that reads

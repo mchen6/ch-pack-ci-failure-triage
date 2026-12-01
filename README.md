@@ -329,6 +329,14 @@ A failure that happened before can still read as `new` in these cases:
   the signature, so a recurring failure can read as new. A random word that
   doesn't read like one is withheld before the signature is made, so it
   doesn't.
+- **Beside a withheld name.** Two different failures whose error lines differ
+  only in a name the screen withholds (a package or module name, a test's or
+  function's name, an error code or signal name that doesn't read as a word)
+  sign the same, so a new failure can read as recurring. Its first error then
+  shows `<withheld>` where that name was.
+- **With a generated path.** A path with a generated part (a temporary
+  directory's random name, a runner's id) can be withheld in a different
+  shape from one run to the next, so the same failure can read as new.
 - **After the failing step is renamed.** The step's name is part of the
   signature, so the same failure under a renamed step reads as `new`.
 
