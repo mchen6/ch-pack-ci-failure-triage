@@ -251,8 +251,9 @@ The pack's own words in the summary say the gaps when there are any.
   the model: error lines, a failed assertion's values, step, job, workflow and
   branch names, the run's URL, the owner logins and a triage's summary (before
   its receipt sentence is added). Run ids, commit SHAs, dates, GitHub's
-  conclusions, the failure signature where `history` has one, and the counts are
-  sent as they are.
+  conclusions and the counts are sent as they are. The failure signature,
+  where `history` has one, is made with this home's own key, so it can't be
+  used to test a guess at a withheld value.
 - **Redaction and the value screen are best effort, not a guarantee.** A failed
   test's expected and actual values are log text and can hold what the test
   compared. Known secret formats are masked, and a value the screen judges not
@@ -266,9 +267,9 @@ The pack's own words in the summary say the gaps when there are any.
   of the commit where the failure first appeared, then the authors of the
   other commits it failed on. It is a suggestion, and there is no blame call.
 - The cache, `/data/<owner>__<name>/fingerprints.json`, holds run ids,
-  job ids, signatures, commit SHAs, dates, GitHub's conclusions and sha256
-  hashes of the normalised error lines and of step names, and job names by
-  the pack's keyed hash; never a raw line or a token. It remembers logs that
+  job ids, signatures, commit SHAs, dates, GitHub's conclusions, the error
+  lines by the pack's keyed hash, sha256 hashes of step names, and job names
+  by the pack's keyed hash; never a raw line or a token. It remembers logs that
   have expired or had nothing to compare, failed runs that had no job, and the jobs a run failed before
   it was re-run. A second call fetches only the logs it has not read, plus
   the triaged run's for their error lines, and lists a run's jobs again when
@@ -324,19 +325,16 @@ A failure that happened before can still read as `new` in these cases:
   error lines. When a second failure in the same step adds error lines, for
   example a second test failing beside it, the signature usually differs from
   the one from the runs where it failed alone, so it can read as `new`.
-- **With a random word.** A failing line that names a random word that reads
-  like an ordinary one, or a generated temporary file's name, still changes
-  the signature, so a recurring failure can read as new. A random word that
-  doesn't read like one is withheld before the signature is made, so it
-  doesn't.
-- **Beside a withheld name.** Two different failures whose error lines differ
-  only in a name the screen withholds (a package or module name, a test's or
-  function's name, an error code or signal name that doesn't read as a word)
-  sign the same, so a new failure can read as recurring. Its first error then
+- **With a random word.** A failing line that names a random word, or a
+  generated temporary file's name, still changes the signature, so a
+  recurring failure can read as new.
+- **A withheld name in the first error.** When a failure turns on a name the
+  screen withholds (a package or module name, a test's or function's name, an
+  error code or signal name that doesn't read as a word), its first error
   shows `<withheld>` where that name was.
-- **With a generated path.** A path with a generated part (a temporary
-  directory's random name, a runner's id) can be withheld in a different
-  shape from one run to the next, so the same failure can read as new.
+- **A logger's record cut short.** A logger's record that the log cut short
+  is signed as it is shown, screened, so two failures that differ only in a
+  value withheld there can read as recurring.
 - **After the failing step is renamed.** The step's name is part of the
   signature, so the same failure under a renamed step reads as `new`.
 
@@ -391,8 +389,9 @@ Three facts you can check on your own machine, with your ch-local home as
     SHA, the time, a short id of the key, and the attempt number when GitHub
     gives it. A job's entry holds its id, commit SHA and time, and the
     failure's signature with the `algorithm` that signed it.
-  - The step's name and the error lines are kept as SHA-256 hashes, not keyed,
-    so a line you already know can be confirmed by hashing it. Job names, and
+  - The step's name is kept as a SHA-256 hash, not keyed, so a step name you
+    already know can be confirmed by hashing it. The error lines and the
+    signature are kept by the pack's keyed hash. Job names, and
     step names over 200 characters, are hashed with the pack's key.
   - Some entries carry flags: `noJobs` for a failed run with no job, `earlier`
     and `lost` for jobs an earlier attempt of the run failed (`earlier` holds
