@@ -225,3 +225,49 @@ test('the attempt before cached, its job signed under another algorithm: read ag
   assert.ok(gh.seen.some((s) => s.tool === 'get_job_logs' && s.args.job_id === 81), 'read again');
   assert.deepStrictEqual([h(again).verdict, h(again).earlierAttempt], ['new', true]);
 });
+
+// Another failed run at attempt 2 or later whose attempt before the cache never saw: GitHub lists its latest attempt
+// only, so an earlier attempt that failed this job the same way is not known. It is not compared for the job, as the
+// triaged run's own gap is read: never "new" on it. At attempt 1, compared as before.
+// (a run that failed Lint at its latest attempt; given its attempts before, as GitHub's listing filtered "all" shows
+// them: every job at every attempt -- the triaged job passed at the latest, Lint passed before it)
+const lint = (id, attempt, earlier) => ({id, conclusion: 'failure', at: '2026-11-06T10:00:00Z', ...(attempt != null ? {attempt} : {}),
+  ...(earlier != null ? {earlier: earlier.map((e) => ({...e, passed: [...(e.passed || []), 'Lint']})), passed: [JOB]} : {}),
+  jobs: [{id: id * 10 + 1, name: 'Lint', step: 'Run lint', log: runnerLog('Run lint', ['Error: lint failed'])}]});
+test('another failed run at attempt 2 whose attempt 1 can\'t be read: not compared for the job, so unknown, never new', async () => {
+  let out = await ask(world({runs: [picked, lint(6, 2), pass(4, '2026-11-04T10:00:00Z')]}), root());
+  assert.deepStrictEqual([h(out).verdict, h(out).why, h(out).notCompared], ['unknown', 'history_not_compared', 1]);
+  // (at attempt 1: nothing before it, compared as before)
+  out = await ask(world({runs: [picked, lint(6, 1), pass(4, '2026-11-04T10:00:00Z')]}), root());
+  assert.deepStrictEqual([h(out).verdict, h(out).notCompared], ['new', 0]);
+});
+
+test('another failed run at attempt 2: its attempt 1 read (one listing of the pool); passed the job there: compared, new -- and the record kept, the next call lists it no more', async () => {
+  const dataRoot = root();
+  const gh = world({runs: [picked, lint(6, 2, [{attempt: 1, passed: [JOB]}]), pass(4, '2026-11-04T10:00:00Z')]});
+  let out = await ask(gh, dataRoot);
+  assert.deepStrictEqual([h(out).verdict, h(out).notCompared], ['new', 0]);
+  assert.deepStrictEqual(allListings(gh).map((s) => [s.args.resource_id, s.args.workflow_jobs_filter.filter]), [['6', 'all']]);
+  const again = world({runs: [picked, lint(6, 2, [{attempt: 1, passed: [JOB]}]), pass(4, '2026-11-04T10:00:00Z')]});
+  out = await ask(again, dataRoot);
+  assert.deepStrictEqual([h(out).verdict, h(out).notCompared], ['new', 0]);
+  assert.deepStrictEqual(allListings(again), [], 'not listed again');
+});
+
+test('another failed run at attempt 2 whose attempt 1 failed the job (its log not read): not compared, unknown', async () => {
+  const out = await ask(world({runs: [picked, lint(6, 2, failedAt1(SAME)), pass(4, '2026-11-04T10:00:00Z')]}), root());
+  assert.deepStrictEqual([h(out).verdict, h(out).why, h(out).notCompared], ['unknown', 'history_not_compared', 1]);
+});
+
+test('another failed run at attempt 2 that failed the job another way there, its attempt 1 not readable: not compared', async () => {
+  const other = {id: 6, conclusion: 'failure', at: '2026-11-06T10:00:00Z', attempt: 2, jobs: [{id: 61, name: JOB, step: STEP, log: runnerLog(STEP, OTHER)}]};
+  const out = await ask(world({runs: [picked, other, pass(4, '2026-11-04T10:00:00Z')]}), root());
+  assert.deepStrictEqual([h(out).verdict, h(out).why], ['unknown', 'history_not_compared']);
+});
+
+test('another failed run at attempt 3, its attempts before never seen: not compared, and no listing spent on it (one attempt\'s read can\'t say them all)', async () => {
+  const gh = world({runs: [picked, lint(6, 3, [{attempt: 1, passed: [JOB]}, {attempt: 2, passed: [JOB]}]), pass(4, '2026-11-04T10:00:00Z')]});
+  const out = await ask(gh, root());
+  assert.deepStrictEqual([h(out).verdict, h(out).why, h(out).notCompared], ['unknown', 'history_not_compared', 1]);
+  assert.deepStrictEqual(allListings(gh), [], 'no attempt read');
+});
