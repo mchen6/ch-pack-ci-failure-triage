@@ -201,12 +201,8 @@ test('two failures whose failing step names differ only in a value the screen wi
   assert.strictEqual(apart.length, 2);
   assert.notStrictEqual(apart[0][1], apart[1][1], 'signed alike');
   for (const v of [a, b]) assert.ok(!cacheOf(dataRoot).includes(v), v);
-  // (nowhere in the answer but GitHub's own step name, failed_jobs[].step and run.step, which the pack shows as
-  // GitHub names it: screened in a change of its own)
-  const rest = JSON.parse(JSON.stringify(output));
-  delete rest.run.step;
-  for (const j of rest.failed_jobs) delete j.step;
-  assert.ok(!JSON.stringify(rest).includes(a), JSON.stringify(rest).slice(0, 400));
+  // (nowhere in the answer, its step names included)
+  assert.ok(!JSON.stringify(output).includes(a), JSON.stringify(output).slice(0, 400));
   // (and one name alike, both times: signed alike)
   const again = await go([stepRun(30, 100, `Run deploy --key ${a}`), stepRun(29, 99, `Run deploy --key ${a}`)]);
   const alike = signaturesOf(again.dataRoot);
@@ -269,9 +265,30 @@ test('a value in a run step\'s command reaches no part of the answer, failed_job
   assert.deepStrictEqual([own.output.run.step, own.output.failed_jobs[0].step], ['Run (command not shown)', 'Run (command not shown)']);
 });
 
-test('a step given its own name: shown by that name when its log isn\'t read; by error-patterns\' screened name when it is', async () => {
+// (a log of GitHub's own steps, in its order: each a group header, a run step's command echoed in cyan)
+const stepsLog = (steps) => steps.flatMap(([header, lines]) => [`##[group]${header}`, ...(header.startsWith('Run ') ? [`\x1b[36;1m${header.slice(4)}\x1b[0m`] : []), '##[endgroup]', ...lines])
+  .concat('##[error]Process completed with exit code 1.').map((l, i) => `2026-11-10T07:31:${String(i % 60).padStart(2, '0')}.0000000Z ${l}`).join('\n');
+test('a step given its own name: shown by that name when its log isn\'t read, or when error-patterns\' pick isn\'t confirmed as it; by error-patterns\' screened name when it is', async () => {
   const unread = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', step: 'Deploy to staging', log: 'expired'}]}]);
   assert.strictEqual(unread.output.run.step, 'Deploy to staging');
-  const read = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', step: 'Deploy to staging', log: headerLog('Run ./deploy.sh staging', fail('  could not connect to the queue'))}]}]);
+  // (the log lists GitHub's steps, Set up job and the failed one: confirmed by position)
+  const read = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', step: 'Deploy to staging',
+    log: stepsLog([['Set up job', ['Runner ready']], ['Run ./deploy.sh staging', fail('  could not connect to the queue')]])}]}]);
   assert.strictEqual(read.output.run.step, 'Run ./deploy.sh staging');
+});
+
+test('another failed job of the run whose log isn\'t read: a run step\'s command never shown', async () => {
+  const v = mixed('second-job');
+  const name = `Run deploy --key ${v}`;
+  const r = {id: 30, conclusion: 'failure', at: at(100), jobs: [
+    {id: 300, name: 'test', step: 'Run npm test', log: headerLog('Run npm test', fail('  could not connect to the queue'))},
+    {id: 301, name: 'deploy', step: name, log: 'unavailable'}]};
+  const {output} = await go([r]);
+  assert.ok(!JSON.stringify(output).includes(v), JSON.stringify(output.failed_jobs));
+  assert.strictEqual(output.failed_jobs.find((j) => j.job === 'deploy').step, 'Run (command not shown)');
+});
+
+test('an action step GitHub names Run <owner>/<repo>@<ref> keeps its name unread: no command in it', async () => {
+  const {output} = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', step: 'Run actions/checkout@v4', log: 'expired'}]}]);
+  assert.strictEqual(output.run.step, 'Run actions/checkout@v4');
 });

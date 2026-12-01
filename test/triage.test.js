@@ -599,10 +599,9 @@ test('a token in a later job\'s step header, cut by log-clean, never reaches the
     {id: 92, name: 'deploy', step: 'Push', log: headerLog(header, ['Error: push refused'])}]})];
   const {output} = await go(world({runs}), {});
   assert.ok(!JSON.stringify(output).includes(token.slice(0, 8)), JSON.stringify(output.failed_jobs));
-  // (error-patterns names the failed step: its screened name, a long header's placeholder -- never GitHub's own
-  // `name:`, which can hold an evaluated expression, nor the cut header)
-  // (the hex the key made, withheld; the bracket after it can go with it)
-  assert.ok(output.failed_jobs[1].step.startsWith('(a step name over 200 characters, <withheld>'), output.failed_jobs[1].step);
+  // (GitHub's step name, never the cut header: the log here lists fewer steps than GitHub and no name in common, so
+  // error-patterns' pick can't be confirmed as GitHub's failed step, and a step with its own `name:` shows it)
+  assert.strictEqual(output.failed_jobs[1].step, 'Push', 'GitHub\'s step name, not the cut header');
 });
 
 // (the medium on the round) a cut name reaches no part past redact: it is

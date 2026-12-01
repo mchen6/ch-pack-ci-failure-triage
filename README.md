@@ -91,11 +91,16 @@ four shapes). The triage result has exactly these fields:
   message of its own); otherwise the failing step's first error line; `null`
   when its log was not read. A job's `step` (and `run.step`) is its failed
   step as ch-step-error-patterns gives it back, screened like a log line: the
-  step's command, with a value it can't read as words withheld (a name over 200
-  characters reads `(a step name over 200 characters, <withheld>)`). When the
-  job's log was not read, a step given its own `name:` in the workflow shows
-  that name, redacted like the rest of the answer but not screened, and a run
-  step shows `Run (command not shown)`.
+  step's command, with a value it can't read as words withheld (a name over
+  200 characters reads `(a step name over 200 characters, <withheld>`, its
+  closing bracket sometimes withheld too). That is shown when the job's log
+  was read and the step error-patterns found is the one GitHub marks as
+  failed. Otherwise a step given its own `name:` in the workflow shows that
+  name, redacted like the rest of the answer but not screened; a run step
+  shows `Run (command not shown)`, and so does a `name:` beginning with "Run",
+  which GitHub's name can't tell apart; an action step (`Run owner/repo@ref`)
+  shows as GitHub names it. So the same step can be named differently in two
+  jobs, one whose log was read and one whose wasn't.
   - `history` is that job's own verdict, against the job of the same name in
     the window's other runs that did not pass: `{verdict, count, runIds,
     firstSeen, lastSeen, notCompared, why}`, and `earlierAttempt: true` when
