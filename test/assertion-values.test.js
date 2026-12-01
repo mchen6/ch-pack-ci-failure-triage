@@ -18,7 +18,13 @@ const {triage} = require('../lib/chain');
 const {ADDRESSES} = require('../lib/addresses');
 const {BOUNDS, VALUES_CUT, omittedNote, firstOfNote} = require('../lib/assertion-values');
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ch-values-'));
+// (each call its own home, all with one key: a signature is keyed per home,
+// so two calls compare only when their homes share it)
+const tmp = () => {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ch-values-'));
+  fs.writeFileSync(path.join(dataRoot, '.pack-key'), Buffer.alloc(32, 7), {mode: 0o600});
+  return dataRoot;
+};
 const at = (m) => `2026-11-10T00:${String(m).padStart(2, '0')}:00Z`;
 const FAIL = (name) => runnerLog('Run npm test', [`not ok - ${name}`, `  AssertionError [ERR_ASSERTION]: ${name} differs`, '  more output']);
 let nextJob = 5000;
