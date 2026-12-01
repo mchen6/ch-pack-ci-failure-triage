@@ -51,19 +51,36 @@ test('two failures that differ only in a name the screen withholds sign apart: n
     assert.ok(output.errors.some((e) => e.includes('<withheld>')), JSON.stringify(output.errors));
     for (const n of names) assert.ok(!JSON.stringify(output).includes(n) && !cacheOf(dataRoot).includes(n), n);
   }
-  assert.strictEqual(await verdictOf('  npm error code ETXTBSY', '  npm error code EBADMSG'), 'new');
+});
+
+// (error-patterns keeps a name it reads as one: a module a known message
+// names, even with a part that doesn't read as a word, and an operating
+// system's error code. The answer shows it, and two such failures sign
+// apart)
+for (const [a, b] of [
+  ["  ModuleNotFoundError: No module named 'pymysql'", "  ModuleNotFoundError: No module named 'sqlalchemy'"],
+  ["  Error: Cannot find module 'kqzxvbmw-client'", "  Error: Cannot find module 'hjtrlkqz-client'"],
+  ["  Error: Cannot find module '@acme/kqzxvbmw-lib'", "  Error: Cannot find module '@acme/hjtrlkqz-lib'"],
+  ['  npm error code ETXTBSY', '  npm error code EBADMSG'],
+]) {
+  test(`a name the screen reads is shown in the answer's errors, and two such failures sign apart: ${a.trim()}`, async () => {
+    const {output} = await go([runOf(30, 100, fail(a)), runOf(29, 99, fail(b))]);
+    assert.strictEqual(output.failed_jobs[0].history.verdict, 'new');
+    assert.ok(output.errors.some((e) => e.includes(a.trim())), JSON.stringify(output.errors));
+    assert.ok(!output.errors.some((e) => e.includes('<withheld>')), JSON.stringify(output.errors));
+  });
+}
+
+test('a module name given as a relative path is withheld, never shown', async () => {
+  const {output, dataRoot} = await go([runOf(30, 100, fail("  Error: Cannot find module './lib/kqzxvbmw-helper'")), runOf(29, 99, fail("  Error: Cannot find module './lib/hjtrlkq-helper'"))]);
+  assert.strictEqual(output.failed_jobs[0].history.verdict, 'new');
+  assert.ok(output.errors.some((e) => e.includes('<withheld>')), JSON.stringify(output.errors));
+  for (const n of ['kqzxvbmw', 'hjtrlkq']) assert.ok(!JSON.stringify(output).includes(n) && !cacheOf(dataRoot).includes(n), n);
 });
 
 // A logger's record, read by the field error-patterns names: its message
 // signed, never its time or pid
 const rec = (o) => JSON.stringify({level: 50, ...o});
-// (error-patterns keeps a module name a known message names, when it reads
-// as one: the answer names the module, and two such failures sign apart)
-test('a module a known message names is shown in the answer\'s errors, and two such failures sign apart', async () => {
-  const {output} = await go([runOf(30, 100, fail("  ModuleNotFoundError: No module named 'pymysql'")), runOf(29, 99, fail("  ModuleNotFoundError: No module named 'sqlalchemy'"))]);
-  assert.strictEqual(output.failed_jobs[0].history.verdict, 'new');
-  assert.ok(output.errors.some((e) => e.includes("No module named 'pymysql'")), JSON.stringify(output.errors));
-});
 
 test('a logger\'s record signs its message: another time or pid reads recurring; a withheld word differing reads new; err.message too', async () => {
   const recVerdict = async (a, b) => (await go([runOf(30, 100, ['FAIL docs/guide.md:339', a, '']), runOf(29, 99, ['FAIL docs/guide.md:339', b, ''])])).output.failed_jobs[0].history.verdict;
