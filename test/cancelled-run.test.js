@@ -97,3 +97,78 @@ test('no failed run in the window: the newest cancelled run a push started gives
   assert.strictEqual(output.run.id, '904');
   assert.deepStrictEqual(output.cancelled_jobs, [EVIDENCE]);
 });
+
+// (the review's findings on the first round, each pinned)
+const withCall = (runs, wrap) => { const ctx = makeCtx(world({runs})); const call = ctx.call; ctx.call = (a, input) => wrap(a, input, call); return ctx; };
+async function goCtx(ctx, input = {}) {
+  const output = await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false, ...input}, ctx, {dataRoot: tmp()});
+  assert.ok(validate(output), JSON.stringify(validate.errors));
+  return output;
+}
+const failedRun = (id, m, extra = {}) => ({id, conclusion: 'failure', at: at(m), branch: 'main', jobs: [{id: id * 10 + 1, name: 'test (24)', step: 'Run npm test', log: LOG.replace('##[error]The operation was canceled.', '  Error: boom')}], ...extra});
+// (GitHub's own refusals, as its MCP server gives them: the access part reads a rate limit from them)
+const refused = (text) => ({isError: true, content: [{type: 'text', text}]});
+const TOO_MANY = (what) => `failed to get ${what}: GET https://github.invalid/repos/acme/widgets/actions: 429 Too Many Requests []`;
+async function goGithub(runs, answer, input = {}) {
+  const gh = world({runs});
+  const served = async (tool, args) => { const own = answer(tool, args); return own != null ? own : gh(tool, args); };
+  Object.assign(served, gh);
+  return goCtx(makeCtx(served), input);
+}
+const listingOf = (a, input, runId) => /githubService\.failedJobs$/.test(a) && String(input.runId) === runId;
+
+test('no failed run, a push run of the cancelled one\'s workflow and branch succeeding after it: that success is the answer, never the superseded run', async () => {
+  const {output} = await go([{id: 905, conclusion: 'success', at: at(90)}, recorded(904, 60, '2026-12-01T19:25:13Z')]);
+  assert.strictEqual(output.status, 'no-failed-run', JSON.stringify(output));
+  assert.strictEqual(output.lastSuccess.id, '905');
+});
+
+test('a pull request\'s cancelled run naming the triaged branch is never in cancelled_since (a fork can name its branch main)', async () => {
+  const {output} = await go([recorded(901, 60, '2026-12-01T19:25:13Z', {branch: 'main', event: 'pull_request'}), failedRun(900, 50)]);
+  assert.strictEqual(output.run.id, '900');
+  assert.strictEqual(output.cancelled_since, undefined);
+});
+
+test('cancelled_since keeps to max_logs: none read past it, said as a limit reached', async () => {
+  const {output} = await go([recorded(901, 60, '2026-12-01T19:25:13Z', {branch: 'main'}), failedRun(900, 50)], {maxLogs: 1});
+  assert.strictEqual(output.run.id, '900');
+  assert.ok(output.coverage.logsFetched <= 1, JSON.stringify(output.coverage));
+  assert.strictEqual(output.coverage.capHit, true);
+  assert.strictEqual(output.cancelled_since, undefined);
+});
+
+test('a rate limit while reading cancelled_since keeps the triage: no more asked, said as a limit reached', async () => {
+  const runs = [recorded(901, 60, '2026-12-01T19:25:13Z', {branch: 'main'}), failedRun(900, 50)];
+  // (the cancelled job's log refused for a rate limit -- GitHub's 429 as the access part reads it: the triage stands, the job given, its line unread)
+  const output = await goGithub(runs, (tool, args) => (tool === 'get_job_logs' && String(args.job_id) === '142882581785' ? refused(TOO_MANY('logs')) : null));
+  assert.strictEqual(output.run.id, '900');
+  assert.ok(Array.isArray(output.failed_jobs) && output.failed_jobs.length === 1);
+  assert.strictEqual(output.coverage.capHit, true);
+  assert.deepStrictEqual(output.cancelled_since, [{run_id: '901', cancelled_jobs: [{job: JOB, ran_seconds: 3613, step: 'Upgrade chain test (offline)', last_line: null}]}]);
+  // (the history's own listing of the cancelled run read again, never asked twice)
+  const asked = [];
+  await goGithub(runs, (tool, args) => { if (tool === 'actions_list' && args.method === 'list_workflow_jobs') asked.push(String(args.resource_id)); return null; });
+  assert.strictEqual(asked.filter((id) => id === '901').length, 1, asked.join(', '));
+});
+
+test('with no failed run, the cancelled run\'s listing refused: the answer is as it was; a cancel stops the call', async () => {
+  const runs = [recorded(904, 60, '2026-12-01T19:25:13Z')];
+  for (const status of ['429 Too Many Requests', '502 Bad Gateway']) {
+    const output = await goGithub(runs, (tool, args) => (tool === 'actions_list' && args.method === 'list_workflow_jobs' && String(args.resource_id) === '904'
+      ? refused(`failed to list workflow jobs: GET https://github.invalid/repos/acme/widgets/actions/runs/904/jobs: ${status} []`) : null));
+    assert.strictEqual(output.status, 'no-failed-run', JSON.stringify(output));
+  }
+  const cancel = Object.assign(new Error('cancelled'), {code: 'RUNTIME_CANCELLED'});
+  await assert.rejects(goCtx(withCall(runs, (a, input, call) => { if (/githubService\.jobLog$/.test(a)) throw cancel; return call(a, input); })), (e) => e === cancel);
+});
+
+test('last_line is the cancelled step\'s own last line before the cancel, however many error lines came before it; a cut log is counted', async () => {
+  const tail = '✔ the test it was in when the time ran out (1.0ms)';
+  const many = Array.from({length: 60}, (_, i) => `Error: warmup ${i}`);
+  const log = LOG.replace(`${LAST}\n`, `${LAST}\n`).split('\n').flatMap((l) => (l.endsWith('##[error]The operation was canceled.')
+    ? [...many, tail].map((t) => `2026-12-01T19:25:00.0000000Z ${t}`).concat(l) : [l])).join('\n');
+  const {output} = await go([{...recorded(46714454094, 100, '2026-12-01T19:25:13Z'), jobs: [cancelledJob('2026-12-01T19:25:13Z', {log, truncate: true})]}], {runId: '46714454094'});
+  assert.strictEqual(output.status, 'run-cancelled', JSON.stringify(output));
+  assert.strictEqual(output.cancelled_jobs[0].last_line, tail);
+  assert.strictEqual(output.coverage.logsTruncated, 1);
+});
