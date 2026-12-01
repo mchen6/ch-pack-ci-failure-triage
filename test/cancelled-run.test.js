@@ -129,12 +129,17 @@ test('a pull request\'s cancelled run naming the triaged branch is never in canc
   assert.strictEqual(output.cancelled_since, undefined);
 });
 
-test('cancelled_since keeps to max_logs: none read past it, said as a limit reached', async () => {
+test('cancelled_since keeps to max_logs: no log read past it -- the job given from the history\'s listing, its line unread -- said as a limit reached, in the summary too', async () => {
   const {output} = await go([recorded(901, 60, '2026-12-01T19:25:13Z', {branch: 'main'}), failedRun(900, 50)], {maxLogs: 1});
   assert.strictEqual(output.run.id, '900');
-  assert.ok(output.coverage.logsFetched <= 1, JSON.stringify(output.coverage));
+  assert.strictEqual(output.coverage.logsFetched, 1);
   assert.strictEqual(output.coverage.capHit, true);
-  assert.strictEqual(output.cancelled_since, undefined);
+  assert.deepStrictEqual(output.cancelled_since, [{run_id: '901', cancelled_jobs: [{job: JOB, ran_seconds: 3613, step: 'Upgrade chain test (offline)', last_line: null}]}]);
+  // (the report's summary made from the coverage these reads changed)
+  const {output: whole} = await go([recorded(901, 60, '2026-12-01T19:25:13Z', {branch: 'main'}), failedRun(900, 50)], {maxLogs: 2});
+  assert.strictEqual(whole.coverage.capHit, false);
+  assert.ok(output.summary.includes('a limit was reached, so some logs or job lists were not read'), output.summary);
+  assert.ok(!whole.summary.includes('a limit was reached'), whole.summary);
 });
 
 test('a rate limit while reading cancelled_since keeps the triage: no more asked, said as a limit reached', async () => {
@@ -171,4 +176,75 @@ test('last_line is the cancelled step\'s own last line before the cancel, howeve
   assert.strictEqual(output.status, 'run-cancelled', JSON.stringify(output));
   assert.strictEqual(output.cancelled_jobs[0].last_line, tail);
   assert.strictEqual(output.coverage.logsTruncated, 1);
+});
+
+// (the review's findings on the second round, each pinned)
+test('last_line is cut at the runner\'s own last cancel line, not at a program\'s same words, and taken from the cancelled step, not an earlier failed one', async () => {
+  const tail = '✔ the last test it ran (2.0ms)';
+  const log = LOG.split('\n').flatMap((l) => (l.endsWith('##[error]The operation was canceled.')
+    ? ['System.OperationCanceledException: The operation was canceled.', tail].map((t) => `2026-12-01T19:25:00.0000000Z ${t}`).concat(l) : [l])).join('\n');
+  // (and a step before it GitHub concluded failure)
+  const steps = STEPS.map((st) => (st.name === 'Pack countinghouse master' ? {...st, conclusion: 'failure'} : st));
+  const {output} = await go([{...recorded(46714454094, 100, '2026-12-01T19:25:13Z'), jobs: [cancelledJob('2026-12-01T19:25:13Z', {log, steps})]}], {runId: '46714454094'});
+  assert.deepStrictEqual(output.cancelled_jobs, [{...EVIDENCE, last_line: tail}]);
+});
+
+test('a refused listing of a later cancelled run is asked once and said once; a frozen refusal of its log is still a line unread', async () => {
+  const runs = [recorded(901, 60, '2026-12-01T19:25:13Z', {branch: 'main'}), failedRun(900, 50)];
+  const asked = [];
+  const output = await goGithub(runs, (tool, args) => {
+    if (tool !== 'actions_list' || args.method !== 'list_workflow_jobs' || String(args.resource_id) !== '901') return null;
+    asked.push('901');
+    return refused('failed to list workflow jobs: GET https://github.invalid/repos/acme/widgets/actions/runs/901/jobs: 502 Bad Gateway []');
+  });
+  assert.strictEqual(output.run.id, '900');
+  assert.deepStrictEqual(asked, ['901']);
+  assert.strictEqual(output.coverage.logsUnavailable.filter((u) => u.runId === '901').length, 1, JSON.stringify(output.coverage));
+  assert.strictEqual(output.cancelled_since, undefined);
+  const frozen = await goCtx(withCall(runs, (a, input, call) => {
+    if (/githubService\.jobLog$/.test(a) && String(input.jobId) === '142882581785') throw Object.freeze(Object.assign(new Error('gone'), {code: 'LOG_UNAVAILABLE'}));
+    return call(a, input);
+  }));
+  assert.deepStrictEqual(frozen.cancelled_since, [{run_id: '901', cancelled_jobs: [{job: JOB, ran_seconds: 3613, step: 'Upgrade chain test (offline)', last_line: null}]}]);
+});
+
+test('a later cancelled run whose listing is of another attempt (re-run since it was listed) is passed over, as the history passes it', async () => {
+  const runs = [recorded(901, 60, '2026-12-01T19:25:13Z', {branch: 'main', attempt: 1}), failedRun(900, 50)];
+  const gh = world({runs});
+  const served = async (tool, args) => {
+    const answer = await gh(tool, args);
+    if (tool !== 'actions_list' || args.method !== 'list_workflow_jobs' || String(args.resource_id) !== '901') return answer;
+    const body = JSON.parse(answer.content[0].text);
+    body.jobs.jobs = body.jobs.jobs.map((j) => ({...j, run_attempt: 2}));
+    return {...answer, content: [{type: 'text', text: JSON.stringify(body)}]};
+  };
+  Object.assign(served, gh);
+  const output = await goCtx(makeCtx(served));
+  assert.strictEqual(output.run.id, '900');
+  assert.strictEqual(output.cancelled_since, undefined);
+});
+
+test('a cancelled job\'s name past 200 characters, its log unavailable, keeps the answer within its schema', async () => {
+  const long = `upgrade-chain ${'x'.repeat(240)}`;
+  const runs = [recorded(901, 60, '2026-12-01T19:25:13Z', {branch: 'main', jobs: [cancelledJob('2026-12-01T19:25:13Z', {name: long, log: 'unavailable'})]}), failedRun(900, 50)];
+  const {output} = await go(runs);
+  assert.strictEqual(output.run.id, '900');
+  assert.ok(output.coverage.logsUnavailable.some((u) => u.runId === '901' && u.job.length <= 200), JSON.stringify(output.coverage.logsUnavailable));
+  const {output: named} = await go([runs[0]], {runId: '901'});
+  assert.strictEqual(named.status, 'run-cancelled');
+  assert.ok(named.coverage.logsUnavailable.every((u) => u.job.length <= 200));
+});
+
+test('more jobs ran than are shown: the summary says how many, and that the ones shown ran longest; past GitHub\'s 20 listed, at least', async () => {
+  const mins = [4, 12, 5, 4, 60, 3];
+  const jobs = mins.map((m, i) => cancelledJob(`2026-12-01T${String(18 + Math.floor((25 + m) / 60)).padStart(2, '0')}:${String((25 + m) % 60).padStart(2, '0')}:00Z`, {id: 7000 + i, name: `shard ${i}`}));
+  const {output} = await go([{...recorded(46714454094, 100, null), jobs}], {runId: '46714454094'});
+  assert.deepStrictEqual(output.cancelled_jobs.map((e) => [e.job, e.ran_seconds]), [['shard 4', 3600], ['shard 1', 720], ['shard 2', 300]]);
+  assert.ok(output.summary.startsWith("The run was cancelled, not failed: 6 of its jobs ran a step before they were cancelled; the 3 that ran longest, in cancelled_jobs, ran 60 min, 12 min and 5 min (their names, the steps they were in and their last lines are there). GitHub doesn't say why; a job that reaches its time limit is cancelled this way."), output.summary);
+});
+
+test('past the 20 cancelled jobs GitHub\'s listing gives the pack, the count is a lower bound: at least', async () => {
+  const jobs = Array.from({length: 22}, (_, i) => cancelledJob('2026-12-01T18:35:00Z', {id: 7100 + i, name: `shard ${i}`}));
+  const {output} = await go([{...recorded(46714454094, 100, null), jobs}], {runId: '46714454094'});
+  assert.ok(output.summary.startsWith('The run was cancelled, not failed: at least 20 of its jobs ran a step before they were cancelled; the 3 that ran longest, in cancelled_jobs, ran 10 min, 10 min and 10 min'), output.summary);
 });
