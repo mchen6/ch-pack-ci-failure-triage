@@ -83,3 +83,19 @@ test('the corpus reaches every branch: a record made, a record refused, NFC, a J
   assert.ok(answers.some(([, a]) => a != null && a.endsWith(ELLIPSIS) && a.length < 300), 'a JSON cut');
   assert.ok(answers.some(([, a]) => a != null && a.length >= 499 && a.endsWith(ELLIPSIS)), 'a line cut');
 });
+
+// The pack's failedFromConclusions (lib/chain.js, with API_SETUP and isLogCommandStep) is ch-step-error-patterns'
+// own, word for word: the pack shows error-patterns' name for a failed step only where the two place it alike.
+test('the pack\'s failedFromConclusions is error-patterns\' own, word for word', () => {
+  const fs = require('node:fs');
+  const of = (file) => {
+    const text = fs.readFileSync(file, 'utf8');
+    const from = text.indexOf('const API_SETUP = ');
+    const fn = text.indexOf('function failedFromConclusions(');
+    const end = text.indexOf('\n}\n', fn);
+    assert.ok(from >= 0 && fn > from && end > fn, file);
+    const head = text.slice(from, text.indexOf('\n', text.indexOf('const isLogCommandStep = ', from)) + 1);
+    return `${head}${text.slice(fn, end + 2)}`.replace(/\s+/g, ' ');
+  };
+  assert.strictEqual(of(require.resolve('../lib/chain')), of(require.resolve('@countinghouse/ch-step-error-patterns/lib/patterns')));
+});
