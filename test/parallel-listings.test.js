@@ -266,7 +266,7 @@ test('a FAIL\'s message that differs only in what changes per run keeps a failur
   }
   // (a word with no vowel: the screen withholds it in what is shown, but the
   // pack signs the unscreened text, so two failures that differ only in one
-  // are two failures -- new, as before the screen; test/sign-unscreened.js)
+  // are two failures -- new, as before the screen; test/sign-unscreened.test.js)
   const plain = await go(world({runs: [runOf(30, 100, fail('  worker nqzvbx crashed')), runOf(29, 99, fail('  worker hjtrlk crashed'))]}), {});
   assert.strictEqual(plain.output.failed_jobs[0].history.verdict, 'new');
   // (the known limits, shared with every error line: a random word, and a
