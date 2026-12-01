@@ -90,3 +90,15 @@ test('through the chain: a job whose passing tests log errors on purpose is name
   const output = await triage({repo: 'acme/widgets', runId: '2', window: 50, maxLogs: 20, ownerHint: false}, makeCtx(gh), {dataRoot: fs.mkdtempSync(path.join(os.tmpdir(), 'ch-fe-'))});
   assert.strictEqual(output.failed_jobs[0].first_error, failed);
 });
+
+// (the /code-review medium on the pack PR that took error-patterns' rules 7)
+test('a cut never splits a withheld mark: it stops before the mark', () => {
+  const name = '--- FAIL: TestRestore (0.01s)';
+  // (the error is cut at 500 - name - ' -- ', less one for the '…': the mark
+  // starts four characters before that point)
+  const before = `got ${'a'.repeat(500 - name.length - 4 - 1 - 4 - 4)}`;
+  const lines = [L(name, 'error', {failedTest: true}), L(`${before}<withheld> and more after it`, 'assert')];
+  const out = firstErrorOf({failingStep: S, lines});
+  assert.ok(out.length <= 500, String(out.length));
+  assert.ok(out.endsWith(`${before}…`), out.slice(-30));
+});

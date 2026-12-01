@@ -1481,12 +1481,12 @@ test('two failed runs that list no job cost one confirming listRuns, not two; co
   assert.strictEqual(plain.listings(), 1);
 });
 
-test('a cache signed under error-patterns\' rules 5 is rebuilt once under rules 6, and said', async() => {
+test('a cache signed under error-patterns\' rules 6 is rebuilt once under rules 7, and said', async() => {
   const dataRoot = tmp();
   const runs = () => [target(), run(1, 10, [job('test', FAIL('t one'))])];
   await go(world({runs: runs()}), {}, dataRoot);
   const c = JSON.parse(fs.readFileSync(cacheFile(dataRoot), 'utf8'));
-  for (const [k, e] of Object.entries(c.runs)) if (k.includes('/') && typeof e.algorithm === 'string') e.algorithm = e.algorithm.replace('rules6', 'rules5');
+  for (const [k, e] of Object.entries(c.runs)) if (k.includes('/') && typeof e.algorithm === 'string') e.algorithm = e.algorithm.replace('rules7', 'rules6');
   fs.writeFileSync(cacheFile(dataRoot), JSON.stringify(c));
   const {output} = await go(world({runs: runs()}), {}, dataRoot);
   assert.strictEqual(output.coverage.historyRebuilt, true);

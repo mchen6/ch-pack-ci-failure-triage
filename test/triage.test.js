@@ -261,7 +261,9 @@ test('a large log is read once and whole, and costs the parts no more calls and 
   assert.strictEqual(large.ctx.calls.length, small.ctx.calls.length);
   assert.deepStrictEqual(large.output.errors, small.output.errors);
   assert.strictEqual(large.output.errors.length, 40, 'the cap bites');
-  assert.ok(large.output.errors.some((l) => l.startsWith('Error: failure number 3 ') && l.length === 500 && l.endsWith('\u2026')), JSON.stringify(large.output.errors.map((l) => l.length)));
+  // (within 500 characters; the word the cut falls in is withheld, so a value
+  // cut at the bound never shows its start: error-patterns' rules 7)
+  assert.ok(large.output.errors.some((l) => l.startsWith('Error: failure number 3 ') && l.length <= 500 && l.length > 480 && l.endsWith('<withheld>\u2026')), JSON.stringify(large.output.errors.map((l) => l.length)));
   // what is kept: a hash for each signed line, and no raw line
   const kept = fs.readFileSync(path.join(large.dataRoot, 'acme__widgets', 'fingerprints.json'), 'utf8');
   assert.ok(!kept.includes('failure number') && !kept.includes('case 1 '), 'no raw line');
@@ -371,7 +373,7 @@ test('each cached run records the algorithm that signed it; the same algorithm k
   assert.strictEqual(first.output.coverage.historyRebuilt, false, 'a first call rebuilds nothing');
   assert.strictEqual(signCalls(first.ctx), 3, 'no probe: the target\'s own sign output names the algorithm');
   const cache = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
-  assert.deepStrictEqual(jobEntries(cache).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules6+names2.${require('../lib/cache').keyId(first.dataRoot)}`));
+  assert.deepStrictEqual(jobEntries(cache).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules7+names2.${require('../lib/cache').keyId(first.dataRoot)}`));
   const again = world({runs: THREE()});
   const second = await go(again, {}, first.dataRoot);
   assert.strictEqual(again.logsFetched(), 1, 'only the latest failed run, for its error lines');
@@ -396,7 +398,7 @@ for (const [why, set] of [['another algorithm', (r) => { r.algorithm = 'fs0+rule
     assert.match(second.output.summary, /; history rebuilt \(the cached history was out of date\)/);
     const rewritten = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
     assert.ok(!JSON.stringify(rewritten).includes('5'.repeat(64)), 'every one rewritten with the current algorithm');
-    assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules6+names2.${require('../lib/cache').keyId(first.dataRoot)}`));
+    assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules7+names2.${require('../lib/cache').keyId(first.dataRoot)}`));
   });
 }
 
@@ -489,6 +491,21 @@ test('a failed job\'s first error passes through ch-step-redact', async () => {
   const {output} = await go(world({runs}), {});
   assert.ok(!JSON.stringify(output).includes(secret), JSON.stringify(output.failed_jobs));
   assert.match(output.failed_jobs[1].first_error, /Error: push refused for token <githubToken>/);
+});
+
+// A compared value of a format ch-step-redact doesn't know: the real
+// error-patterns screens its error lines (rules 7), and first_error is made
+// from them, so it reads <withheld> there as in errors[] -- never the value
+// (a credential a test compared would otherwise reach the conversation)
+test('a failed job\'s first error never carries a compared value of an unknown format: withheld, as in its error lines', async () => {
+  const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let value = '';
+  while (!(/[0-9]/.test(value) && /[A-Z]/.test(value) && /[a-z]/.test(value))) value = [...crypto.randomBytes(28)].map((b) => ALNUM[b % ALNUM.length]).join('');
+  const runs = [run(9, 'failure', 9, {jobs: [{id: 93, name: 'test (24)', step: 'Run npm test', log: runnerLog('Run npm test', [`Error: the session key ${value} was refused by the store`])}]})];
+  const {output} = await go(world({runs}), {});
+  assert.ok(!JSON.stringify(output).includes(value), JSON.stringify(output.failed_jobs));
+  assert.match(output.failed_jobs[0].first_error, /^Error: the session key <withheld> was refused by the store/, output.failed_jobs[0].first_error);
+  assert.ok(output.errors.some((e) => e.includes('<withheld>')), JSON.stringify(output.errors));
 });
 
 test('sign is given only its own fields (its input is closed): no rules, no repeats, no failure numbers', async () => {
