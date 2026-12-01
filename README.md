@@ -130,8 +130,10 @@ four shapes). The triage result has exactly these fields:
       else (`earlier_attempt_not_compared`), or a job of another name is known
       to have failed the same way (`seen_under_another_job_name`).
 
-    "The same failure" means the same signature from ch-step-failure-signature,
-    for the job of the same name. Only runs that did not pass are listed, so
+    "The same failure" means the same signature, for the job of the same
+    name. The signature is made from the failing step and its error lines as
+    the pack read them (before the screen), by ch-step-failure-signature, and
+    keyed with this home's own key. Only runs that did not pass are listed, so
     when the triaged run is itself a success, the window's other successes
     could not be compared. A run that passed on a re-run counts as not compared
     too, unless the pack can read the attempt before it (it lists that
