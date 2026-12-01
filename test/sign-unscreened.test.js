@@ -201,8 +201,12 @@ test('two failures whose failing step names differ only in a value the screen wi
   assert.strictEqual(apart.length, 2);
   assert.notStrictEqual(apart[0][1], apart[1][1], 'signed alike');
   for (const v of [a, b]) assert.ok(!cacheOf(dataRoot).includes(v), v);
-  // (what error-patterns gives back names the step screened)
-  assert.ok(!JSON.stringify(output.errors).includes(a), JSON.stringify(output.errors));
+  // (nowhere in the answer but GitHub's own step name, failed_jobs[].step and run.step, which the pack shows as
+  // GitHub names it: screened in a change of its own)
+  const rest = JSON.parse(JSON.stringify(output));
+  delete rest.run.step;
+  for (const j of rest.failed_jobs) delete j.step;
+  assert.ok(!JSON.stringify(rest).includes(a), JSON.stringify(rest).slice(0, 400));
   // (and one name alike, both times: signed alike)
   const again = await go([stepRun(30, 100, `Run deploy --key ${a}`), stepRun(29, 99, `Run deploy --key ${a}`)]);
   const alike = signaturesOf(again.dataRoot);
@@ -225,4 +229,21 @@ test('error-patterns\' answer naming a failing step it gives no position for: th
     : {...r, output: {...r.output, failingStepSource: null}});
   const {output} = await go([runOf(30, 100, fail('  could not connect')), runOf(29, 99, [...fail('  could not connect'), 'older run'])], home(7), {extract});
   assert.ok(output.coverage.logsUnavailable.some((u) => u.runId === '29'), JSON.stringify(output.coverage));
+});
+
+test('the triaged run\'s own log, its failing step given no position: the call is refused, PART_ANSWER_UNPLACED', async () => {
+  const extract = (r) => ({...r, output: {...r.output, failingStepSource: null}});
+  await assert.rejects(go([runOf(30, 100, fail('  could not connect to the queue'))], home(7), {extract}),
+    (err) => err.code === 'PART_ANSWER_UNPLACED' && /a line or a failing step this pack can't place/.test(err.message) && /reinstall the pack$/.test(err.message));
+});
+
+// Two steps whose names screen alike are two steps: the first error, and the failing step's lines first, by
+// error-patterns' position, never by the screened name
+test('two steps whose names screen alike: the first error is the failing step\'s, by its position', () => {
+  const {firstErrorOf} = require('../lib/chain');
+  const S = 'Run deploy --key <withheld>';
+  const lines = [{step: S, index: 0, text: 'Error: from the first deploy', kind: 'error', source: {step: 0}},
+    {step: S, index: 0, text: 'Error: from the second deploy', kind: 'error', source: {step: 2}}];
+  assert.strictEqual(firstErrorOf({failingStep: S, failingStepSource: {step: 2}, lines}), 'Error: from the second deploy');
+  assert.strictEqual(firstErrorOf({failingStep: S, failingStepSource: {step: 0}, lines}), 'Error: from the first deploy');
 });
