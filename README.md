@@ -71,7 +71,10 @@ explain the failure reach the model.
   most 300): an older run is refused (`RUN_NOT_FOUND`), and the refusal says
   when a larger window may reach it. A busy repository can run more than 100
   in a working day. A repository GitHub can't find, or that the token in use can't see, is
-  refused (`REPO_NOT_FOUND`), naming what to check. In a repository with
+  refused (`REPO_NOT_FOUND`), naming what to check. If one of its parts
+  answers in a way the pack can't place in the job's log (the installed parts
+  don't match), the triage is refused (`PART_ANSWER_UNPLACED`) and says to
+  reinstall the pack. In a repository with
   many runs, a failure can leave that window within hours.
 
 **What it returns** (declared in `schema.json` as a closed object of one of
@@ -334,9 +337,11 @@ A failure that happened before can still read as `new` in these cases:
   screen withholds (a package or module name, a test's or function's name, an
   error code or signal name that doesn't read as a word), its first error
   shows `<withheld>` where that name was.
-- **A logger's record cut short.** A logger's record that the log cut short
-  is signed as it is shown, screened, so two failures that differ only in a
-  value withheld there can read as recurring.
+- **A long logger's record.** A logger's record longer than 500 characters,
+  or one the log cut short, is signed as it is shown, screened. So two
+  failures that differ only in a value withheld there can read as recurring,
+  and the same failure can read as new when its record is whole in one run
+  and cut short in another.
 - **After the failing step is renamed.** The step's name is part of the
   signature, so the same failure under a renamed step reads as `new`.
 
