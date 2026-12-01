@@ -901,7 +901,7 @@ const withAttempts = async(gh, dataRoot, {listed = {}, jobs = {}, input = {}} = 
   ctx.call = async(a, i) => {
     const o = await call(a, i);
     if (/githubService\.listRuns$/.test(a)) for (const r of o.output.runs) r.attempt = listed[r.runId] || 1;
-    // (as ch-access-github 0.4.0 says it: no attempt when no job is listed)
+    // (as ch-access-github 0.5.0 says it: no attempt when no job is listed)
     if (/githubService\.failedJobs$/.test(a) && (o.output.attempt !== undefined || jobs[i.runId] !== undefined)) o.output.attempt = jobs[i.runId] || 1;
     return o;
   };
