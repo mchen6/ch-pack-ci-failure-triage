@@ -287,10 +287,27 @@ test('a step given its own name: shown by that name when its log isn\'t read, or
   assert.deepStrictEqual(await shownFor(two), ['Deploy to staging', 'Deploy to staging']);
 });
 
-test('the second of two run steps of one name fails: placed by name, the j-th of it, and shown screened', async () => {
+test('the second of two run steps of one name fails: placed by name, the j-th of it, and shown screened, its own lines first', async () => {
   const job = {step: 'Run npm test', steps: listed({name: 'Run npm test', conclusion: 'success'}, {name: 'Run npm test', conclusion: 'failure'}),
-    log: stepsLog([['Run npm test', ['ok']], ['Run npm test', QUEUE]])};
-  assert.deepStrictEqual(await shownFor(job), ['Run npm test', 'Run npm test']);
+    log: stepsLog([['Run npm test', ['Error: an earlier, passing run said this']], ['Run npm test', QUEUE]])};
+  const {output} = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', ...job}]}]);
+  assert.deepStrictEqual([output.run.step, output.failed_jobs[0].step], ['Run npm test', 'Run npm test']);
+  // (the failed step's own first error, never the passing one's)
+  assert.strictEqual(output.failed_jobs[0].first_error, 'FAIL docs/guide.md:339');
+});
+
+test('a timed-out step, a later step failing: GitHub\'s failed step is the timed-out one, never the later one\'s screened name', async () => {
+  const job = {step: 'Deploy', steps: listed({name: 'Deploy', conclusion: 'timed_out'}, {name: 'Upload logs', conclusion: 'failure'}),
+    log: stepsLog([['Run ./deploy.sh', ['still waiting']], ['Run actions/upload-artifact@v4', QUEUE]])};
+  assert.deepStrictEqual(await shownFor(job), ['Deploy', 'Deploy']);
+});
+
+test('an error-patterns older than rules 9 gives the header unscreened: never shown, the unread forms instead', async () => {
+  const v = mixed('rules-8');
+  const name = `Run deploy --key ${v}`;
+  const extract = (r) => ({...r, output: {...r.output, rules: 8, failingStep: name, lines: r.output.lines.map((l) => ({...l, step: name}))}});
+  const {output} = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', step: name, steps: listed({name, conclusion: 'failure'}), log: stepsLog([[name, QUEUE]])}]}], home(7), {extract});
+  assert.deepStrictEqual([output.run.step, output.failed_jobs[0].step], ['Run (command not shown)', 'Run (command not shown)']);
 });
 
 test('a step GitHub marks timed out: never placed by error-patterns\' conclusions, so a run step shows the placeholder', async () => {
@@ -301,11 +318,11 @@ test('a step GitHub marks timed out: never placed by error-patterns\' conclusion
   assert.deepStrictEqual(shown, ['Run (command not shown)', 'Run (command not shown)']);
 });
 
-test('a run step whose command looks like an action\'s name, its ref not a version or a commit: the placeholder', async () => {
-  for (const name of ['Run tools/release@prod-token-abc', 'Run ./scripts/deploy.sh@prod', 'Run bin/push@main']) {
+test('a run step whose command looks like an action\'s name, its ref not a version tag (a commit\'s 40 hex too): the placeholder', async () => {
+  for (const name of ['Run tools/release@prod-token-abc', 'Run ./scripts/deploy.sh@prod', 'Run bin/push@main', `Run deploy/push@${'a1'.repeat(20)}`]) {
     assert.deepStrictEqual(await shownFor({step: name, log: 'expired'}), ['Run (command not shown)', 'Run (command not shown)'], name);
   }
-  for (const name of ['Run actions/checkout@v4', 'Run actions/setup-node@v4.1.0', `Run acme/tools/lint@${'a1'.repeat(20)}`]) {
+  for (const name of ['Run actions/checkout@v4', 'Run actions/setup-node@v4.1.0', 'Run acme/tools/lint@v2']) {
     assert.deepStrictEqual(await shownFor({step: name, log: 'expired'}), [name, name], name);
   }
 });

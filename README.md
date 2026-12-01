@@ -98,9 +98,11 @@ four shapes). The triage result has exactly these fields:
   failed. Otherwise a step given its own `name:` in the workflow shows that
   name, redacted like the rest of the answer but not screened; a run step
   shows `Run (command not shown)`, and so does a `name:` beginning with "Run",
-  which GitHub's name can't tell apart; an action step (`Run owner/repo@ref`)
-  shows as GitHub names it. So the same step can be named differently in two
-  jobs, one whose log was read and one whose wasn't.
+  which GitHub's name can't tell apart; an action step (`Run owner/repo@v4`,
+  its ref a version tag) shows as GitHub names it; one pinned to a commit
+  shows `Run (command not shown)`, since a full commit has the shape of an old
+  GitHub token. So the same step can be named differently in two jobs, one
+  whose log was read and one whose wasn't.
   - `history` is that job's own verdict, against the job of the same name in
     the window's other runs that did not pass: `{verdict, count, runIds,
     firstSeen, lastSeen, notCompared, why}`, and `earlierAttempt: true` when
