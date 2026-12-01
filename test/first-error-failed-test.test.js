@@ -102,3 +102,22 @@ test('a cut never splits a withheld mark: it stops before the mark', () => {
   assert.ok(out.length <= 500, String(out.length));
   assert.ok(out.endsWith(`${before}…`), out.slice(-30));
 });
+
+// (the reviewer's (c) on the pack PR that took rules 7) every way first_error
+// is made is cut to its bound here, a withheld mark kept whole, so
+// ch-step-redact's own cut at 500 never splits one
+test('every first error is within its bound and never splits a withheld mark: mocha\'s pair, node\'s, a repeated line', () => {
+  const mark = '<withheld>';
+  const longTitle = `  1) suite ${'t'.repeat(300)}`;
+  // (the error's mark straddles 500 once joined to the title)
+  const pad = 'e'.repeat(500 - longTitle.trim().length - ' -- '.length - 'Error: '.length - 4);
+  const mocha = [L(longTitle, 'error', {failure: 1}), L(`  Error: ${pad}${mark} and more`, 'error', {failure: 1})];
+  const nodeLines = [L(`✖ ${'n'.repeat(300)}`, 'error'), L(`  Error: ${'e'.repeat(500 - 302 - 4 - 7 - 4)}${mark} and more`, 'error')];
+  const repeated = [L(`Error: ${'r'.repeat(480)}${mark} tail`, 'error', {repeats: 3})];
+  for (const lines of [mocha, nodeLines, repeated]) {
+    const out = firstErrorOf({failingStep: S, lines});
+    assert.ok(out.length <= 500, `${out.length}: ${out.slice(-40)}`);
+    const body = out.endsWith('\u2026') ? out.slice(0, -1) : out;
+    for (const k of [1, 2, 3, 4, 5, 6, 7, 8, 9]) assert.ok(!body.endsWith(mark.slice(0, k)), JSON.stringify(out.slice(-14)));
+  }
+});
