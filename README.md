@@ -256,11 +256,10 @@ The pack's own words in the summary say the gaps when there are any.
 - **Redaction and the value screen are best effort, not a guarantee.** A failed
   test's expected and actual values are log text and can hold what the test
   compared. Known secret formats are masked, and a value the screen judges not
-  to be words, a number or a name is withheld. The screen covers a failed
-  assertion shown with its values: its own line and those values, also where
-  they are error lines. It does not cover one without values, in another step
-  or left out by the limits, a line of JSON cut short, any other error line, or
-  `first_error`: those are redacted only. A short secret, one written in
+  to be words, a number or a name is withheld. The screen covers every
+  error line the pack shows, `first_error` included, and a failed assertion's
+  own line and its values. It does not cover a failed assertion's values in
+  another step or left out by the limits: those are redacted only. A short secret, one written in
   groups, or one that reads like ordinary words or a plain number can still
   pass and reach the model, and occasionally a longer one, whole or in part.
 - The owner hint is GitHub logins only, never a name or an address: the author
@@ -354,15 +353,16 @@ A verdict can also be steered or misread:
   skipped, so a failure can read as `flaky` next to a run that never ran that
   job.
 
-### Text outside ASCII in assertion values
+### Text outside ASCII
 
-In the values shown under a failed assertion, and in the assertion's own line,
-any token containing a character outside ASCII (other scripts, accented
-letters, symbols other than `…`) is shown as `<withheld>`, a token being the
-text between spaces and punctuation such as quotes, brackets, commas, colons
-and `=`. In a token with a slash or backslash, usually only those characters
-are withheld. A line with an invisible formatting character is withheld whole.
-Other error lines are not affected.
+In the error lines, `first_error` and a failed assertion's values, words in
+most scripts (Chinese, Japanese, Korean, Cyrillic, Arabic, the Indic scripts
+and others) read as words, and common symbols as symbols. Words in a script the
+screen doesn't know, emoji, private-use characters, a token mixing letters
+outside Latin with digits, and a run of letters from two scripts are shown as
+`<withheld>`; a line with an invisible formatting character is withheld whole.
+A value written in the letters of a script other than Latin can read as
+ordinary text and pass.
 
 ## Verify it yourself
 
