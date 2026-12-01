@@ -57,6 +57,9 @@ function makeCtx(github, {settings = {}, validateHops = true, usage = false} = {
     call: async (address, args) => {
       const m = /^remote:github\/(.+)$/.exec(address);
       if (m == null) throw new Error(`fake ctx: a part called ${address}`);
+      // (as the runtime refuses it: a tool the part's remote doesn't declare is never called)
+      const declared = require('@countinghouse/ch-access-github/package.json').countinghouse.remotes[0].tools;
+      if (!declared.includes(m[1])) throw Object.assign(new Error(`fake ctx: ${m[1]} is not a tool the remote declares`), {code: 'REMOTE_TOOL_UNDECLARED'});
       remote.started += 1;
       try { return await github(m[1], args); } finally { remote.finished += 1; }
     }
