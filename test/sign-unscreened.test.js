@@ -177,3 +177,52 @@ test('the triaged run\'s own log with a line error-patterns can\'t place: the ca
   const extract = (r) => ({...r, output: {...r.output, lines: r.output.lines.map((l) => ({...l, source: {step: 99}}))}});
   await assert.rejects(go([runOf(30, 100, fail('  could not connect to the queue'))], home(7), {extract}), (err) => err.code === 'PART_ANSWER_UNPLACED' && /reinstall the pack$/.test(err.message));
 });
+
+// Step names: error-patterns gives them screened, so two that differ only in a withheld value read alike; the pack
+// signs its own, the names it handed in, at the positions error-patterns gives (failingStepSource, a line's
+// source.step), as it signs a line's own text -- the signature, keyed (names.hash), the only place they reach.
+// (a step header as the runner writes it -- the group line, the command echoed in cyan -- so ch-step-log-clean
+// names the step by it)
+const headerLog = (header, lines) => [`##[group]${header}`, `\x1b[36;1m${header.replace(/^Run /, '')}\x1b[0m`, '##[endgroup]', ...lines,
+  '##[error]Process completed with exit code 1.'].map((l, i) => `2026-11-10T07:30:${String(i % 60).padStart(2, '0')}.0000000Z ${l}`).join('\n');
+const stepRun = (id, m, stepName) => ({id, conclusion: 'failure', at: at(m), jobs: [{id: id * 10, name: 'deploy', step: stepName, log: headerLog(stepName, fail('  could not connect to the queue'))}]});
+const mixed = (seed) => {
+  const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const v = [...crypto.createHash('sha256').update(seed).digest()].slice(0, 24).map((b) => ALNUM[b % ALNUM.length]).join('');
+  return `${v}Zq7`;
+};
+
+// (the jobs' signatures in the cache, by run)
+const signaturesOf = (dataRoot) => Object.entries(JSON.parse(cacheOf(dataRoot)).runs).filter(([k]) => k.includes('/')).map(([k, e]) => [k.split('/')[0], e.signature]).sort();
+test('two failures whose failing step names differ only in a value the screen withholds sign apart; the value never in the cache', async () => {
+  const [a, b] = [mixed('step-a'), mixed('step-b')];
+  const {output, dataRoot} = await go([stepRun(30, 100, `Run deploy --key ${a}`), stepRun(29, 99, `Run deploy --key ${b}`)]);
+  const apart = signaturesOf(dataRoot);
+  assert.strictEqual(apart.length, 2);
+  assert.notStrictEqual(apart[0][1], apart[1][1], 'signed alike');
+  for (const v of [a, b]) assert.ok(!cacheOf(dataRoot).includes(v), v);
+  // (what error-patterns gives back names the step screened)
+  assert.ok(!JSON.stringify(output.errors).includes(a), JSON.stringify(output.errors));
+  // (and one name alike, both times: signed alike)
+  const again = await go([stepRun(30, 100, `Run deploy --key ${a}`), stepRun(29, 99, `Run deploy --key ${a}`)]);
+  const alike = signaturesOf(again.dataRoot);
+  assert.strictEqual(alike[0][1], alike[1][1]);
+});
+
+test('the signature\'s step names are the pack\'s own, at error-patterns\' positions: failingStep\'s and each line\'s', () => {
+  const {forSign} = require('../lib/chain');
+  const steps = [{name: 'Set up job', lines: ['ok']}, {name: 'Run deploy --key A1b2C3d4E5f6G7h8', lines: ['Error: x']}];
+  const extracted = {failingStep: 'Run deploy --key <withheld>', failingStepSource: {step: 1}, truncated: false,
+    lines: [{step: 'Run deploy --key <withheld>', index: 0, text: 'Error: x', kind: 'error', source: {step: 1}}]};
+  const signed = forSign(extracted, steps);
+  assert.strictEqual(signed.failingStep, 'Run deploy --key A1b2C3d4E5f6G7h8');
+  assert.deepStrictEqual(signed.lines.map((l) => l.step), ['Run deploy --key A1b2C3d4E5f6G7h8']);
+  assert.strictEqual(forSign({...extracted, failingStep: null, failingStepSource: null}, steps).failingStep, null);
+});
+
+test('error-patterns\' answer naming a failing step it gives no position for: that log is refused and counted not read', async () => {
+  const extract = (r, input) => (!input.steps.some((st) => st.lines.some((l) => l.includes('older run'))) ? r
+    : {...r, output: {...r.output, failingStepSource: null}});
+  const {output} = await go([runOf(30, 100, fail('  could not connect')), runOf(29, 99, [...fail('  could not connect'), 'older run'])], home(7), {extract});
+  assert.ok(output.coverage.logsUnavailable.some((u) => u.runId === '29'), JSON.stringify(output.coverage));
+});

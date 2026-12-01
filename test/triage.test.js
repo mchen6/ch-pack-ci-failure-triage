@@ -373,7 +373,7 @@ test('each cached run records the algorithm that signed it; the same algorithm k
   assert.strictEqual(first.output.coverage.historyRebuilt, false, 'a first call rebuilds nothing');
   assert.strictEqual(signCalls(first.ctx), 3, 'no probe: the target\'s own sign output names the algorithm');
   const cache = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
-  assert.deepStrictEqual(jobEntries(cache).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules8+names2+src1.${require('../lib/cache').keyId(first.dataRoot)}`));
+  assert.deepStrictEqual(jobEntries(cache).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules9+names2+src1.${require('../lib/cache').keyId(first.dataRoot)}`));
   const again = world({runs: THREE()});
   const second = await go(again, {}, first.dataRoot);
   assert.strictEqual(again.logsFetched(), 1, 'only the latest failed run, for its error lines');
@@ -398,7 +398,7 @@ for (const [why, set] of [['another algorithm', (r) => { r.algorithm = 'fs0+rule
     assert.match(second.output.summary, /; history rebuilt \(the cached history was out of date\)/);
     const rewritten = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
     assert.ok(!JSON.stringify(rewritten).includes('5'.repeat(64)), 'every one rewritten with the current algorithm');
-    assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules8+names2+src1.${require('../lib/cache').keyId(first.dataRoot)}`));
+    assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules9+names2+src1.${require('../lib/cache').keyId(first.dataRoot)}`));
   });
 }
 
@@ -653,7 +653,7 @@ test('runs whose jobs cannot be listed do not starve the history behind them', a
 
 // (the medium) the signature is over redacted names now: a cache made over
 // raw ones is set aside and the rebuild said; an old raw step is scrubbed
-test('a cache signed over raw step names is rebuilt, and a raw step on disk is hashed', async () => {
+test('a cache signed over raw step names is rebuilt, and a step on disk is dropped', async () => {
   const dataRoot = tmp();
   const runs = [run(9, 'failure', 9, {jobs: [job(91, FAIL(1))]}), run(8, 'failure', 8, {jobs: [job(81, FAIL(1))]})];
   await go(world({runs}), {}, dataRoot);
@@ -664,6 +664,9 @@ test('a cache signed over raw step names is rebuilt, and a raw step on disk is h
   const {output} = await go(world({runs}), {}, dataRoot);
   assert.strictEqual(output.coverage.historyRebuilt, true);
   assert.ok(!fs.readFileSync(file, 'utf8').includes('Run npm test'), 'a raw step left on disk');
+  // (nor a plain digest of it, nor any step: no entry keeps one -- lib/cache.js)
+  const digest = require('crypto').createHash('sha256').update('Run npm test').digest('hex');
+  assert.ok(!fs.readFileSync(file, 'utf8').includes(digest) && !fs.readFileSync(file, 'utf8').includes('"step"'), 'a step on disk');
 });
 
 // (the medium, pre-existing) branch names reach ch-step-dedupe redacted
