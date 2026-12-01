@@ -334,9 +334,10 @@ A failure that happened before can still read as `new` in these cases:
   generated temporary file's name, still changes the signature, so a
   recurring failure can read as new.
 - **A withheld name in the first error.** When a failure turns on a name the
-  screen withholds (a package or module name, a test's or function's name, an
-  error code or signal name that doesn't read as a word), its first error
-  shows `<withheld>` where that name was.
+  screen still withholds (a name that doesn't read as a word, such as a
+  test's, function's or worker's, or a module name that doesn't read as one
+  or is given as a path), its first error shows `<withheld>` where that name
+  was.
 - **A long logger's record.** A logger's record longer than 500 characters,
   or one the log cut short, is signed as it is shown, screened. So two
   failures that differ only in a value withheld there can read as recurring,
