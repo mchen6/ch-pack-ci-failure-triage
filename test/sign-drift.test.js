@@ -7,15 +7,16 @@ require('./tmp-dirs');
 // two to the same answer over one corpus, so a change to either fails here.
 const test = require('node:test');
 const assert = require('node:assert');
-const {signTextOf: packs} = require('../lib/chain');
+const {signTextOf: packs, MESSAGE_FIELDS} = require('../lib/chain');
 const {signTextOf: parts} = require('@countinghouse/ch-step-error-patterns/lib/patterns');
+const PART_FIELDS = require('@countinghouse/ch-step-error-patterns/schema.json').patternService.extract.output.properties.lines.items.properties.source.properties.record.enum;
 
 const ch = (...codes) => String.fromCharCode(...codes);
 const ELLIPSIS = ch(0x2026);
 const EMOJI = ch(0xd83d, 0xde00);
 const DECOMPOSED_E = `e${ch(0x301)}`;
 const rec = (o) => JSON.stringify(o);
-const FIELDS = [undefined, 'e', 'e.message', 'err', 'err.message', 'msg', 'message', 'time', 'level'];
+const FIELDS = [undefined, ...PART_FIELDS, 'time', 'level'];
 const LINES = [
   // plain lines
   'Error: short',
@@ -24,6 +25,8 @@ const LINES = [
   `${'a'.repeat(498)}bc`,
   `${'a'.repeat(497)}${EMOJI}tail`,
   `${'a'.repeat(498)}${EMOJI}`,
+  `${'a'.repeat(498)}${EMOJI}tail`,
+  'Error: two\r\nlines',
   `Error: bad body {"a":"${'x'.repeat(300)}"}`,
   `Error: x {"a":"${'b'.repeat(193)}${EMOJI}zz"}`,
   `Error: bad body {\\"a\\":\\"${'x'.repeat(300)}\\"}`,
@@ -45,6 +48,10 @@ const LINES = [
   rec({level: 50, time: 1, err: {message: 'Error: err message'}}),
   rec({level: 50, time: 1, e: {type: 'Error'}, msg: 'from msg'}),
   rec({level: 50, time: 1, message: '\n\n  Error: after blanks'}),
+  rec({level: 50, time: 1, msg: '   \r\n  Error: after a blank of spaces'}),
+  rec({level: 50, time: 1, msg: 'Error: first\r\nsecond'}),
+  `${ch(0xfeff)}${rec({level: 50, time: 1, msg: 'Error: after a BOM'})}`,
+  `${ch(0xa0)}${rec({level: 50, time: 1, msg: 'Error: after an NBSP'})}`,
   rec({level: 50, time: 1, msg: `Error: ${'m'.repeat(600)}`}),
   rec({level: 50, time: 1, msg: `Error: body {"a":"${'x'.repeat(300)}"}`}),
   rec({level: 50, time: 1, msg: 'Error: shown one', pad: 'p'.repeat(600), err: {message: 'Error: other'}}),
@@ -62,6 +69,10 @@ test('the pack\'s signTextOf answers as error-patterns\' own, over the shared co
   for (const line of LINES) {
     for (const field of FIELDS) assert.strictEqual(packs(line, field), parts(line, field), JSON.stringify([line.slice(0, 80), field]));
   }
+});
+
+test('the pack\'s message fields are the part\'s schema\'s, in order', () => {
+  assert.deepStrictEqual(MESSAGE_FIELDS, PART_FIELDS);
 });
 
 test('the corpus reaches every branch: a record made, a record refused, NFC, a JSON cut, a line cut', () => {
