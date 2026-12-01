@@ -147,9 +147,10 @@ four shapes). The triage result has exactly these fields:
     never makes a failure new. A run that did not pass at attempt 2 or later
     counts as not compared too, since GitHub lists only a run's latest attempt
     and an earlier one may have failed the same job the same way. The pack
-    does compare it once it has read the attempt before it (it lists that
+    does compare a run at attempt 2 once it has read attempt 1 (it lists that
     attempt's jobs, within max_logs, and keeps what it saw), if that attempt
-    didn't fail the same job or the latest attempt failed it the same way.
+    didn't fail the same job or the latest attempt failed it the same way; a
+    run at attempt 3 or later stays not compared.
 - **`passed_jobs`:** the run's jobs that passed: `{attempt, count, names}`,
   how many in all, each name once (the first 50), and the attempt they were
   read at. Absent when the jobs listing doesn't say them. Their names come
