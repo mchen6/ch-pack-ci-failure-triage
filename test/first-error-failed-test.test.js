@@ -104,20 +104,44 @@ test('a cut never splits a withheld mark: it stops before the mark', () => {
 });
 
 // (the reviewer's (c) on the pack PR that took rules 7) every way first_error
-// is made is cut to its bound here, a withheld mark kept whole, so
-// ch-step-redact's own cut at 500 never splits one
-test('every first error is within its bound and never splits a withheld mark: mocha\'s pair, node\'s, a repeated line', () => {
-  const mark = '<withheld>';
-  const longTitle = `  1) suite ${'t'.repeat(300)}`;
-  // (the error's mark straddles 500 once joined to the title)
-  const pad = 'e'.repeat(500 - longTitle.trim().length - ' -- '.length - 'Error: '.length - 4);
-  const mocha = [L(longTitle, 'error', {failure: 1}), L(`  Error: ${pad}${mark} and more`, 'error', {failure: 1})];
-  const nodeLines = [L(`✖ ${'n'.repeat(300)}`, 'error'), L(`  Error: ${'e'.repeat(500 - 302 - 4 - 7 - 4)}${mark} and more`, 'error')];
-  const repeated = [L(`Error: ${'r'.repeat(480)}${mark} tail`, 'error', {repeats: 3})];
-  for (const lines of [mocha, nodeLines, repeated]) {
-    const out = firstErrorOf({failingStep: S, lines});
-    assert.ok(out.length <= 500, `${out.length}: ${out.slice(-40)}`);
-    const body = out.endsWith('\u2026') ? out.slice(0, -1) : out;
-    for (const k of [1, 2, 3, 4, 5, 6, 7, 8, 9]) assert.ok(!body.endsWith(mark.slice(0, k)), JSON.stringify(out.slice(-14)));
+// is made is cut to its bound here, a mark kept whole -- the screen's, or a
+// redaction's tag -- so ch-step-redact's own cut at 500 never splits one
+const ELLIPSIS = String.fromCharCode(0x2026);
+const noSplitMark = (out, mark) => {
+  const body = out.endsWith(ELLIPSIS) ? out.slice(0, -1) : out;
+  for (let k = 1; k < mark.length; k++) assert.ok(!body.endsWith(mark.slice(0, k)), `${mark}: ${JSON.stringify(out.slice(-24))}`);
+};
+test('every first error is within its bound and never splits a mark: mocha\'s pair, node\'s, a repeated line', () => {
+  for (const mark of ['<withheld>', '<value line withheld>', '<githubToken>']) {
+    // (each mark starts a few characters before the 500 bound, once joined)
+    const title = `  1) suite ${'t'.repeat(100)}`;
+    const pad = (used) => 'e'.repeat(500 - used - 4);
+    const mochaError = `  Error: ${pad(title.trim().length + ' -- '.length + 'Error: '.length)}${mark} and more`;
+    const mocha = [L(title, 'error', {failure: 1}), L(mochaError, 'error', {failure: 1})];
+    const nodeTitle = `${String.fromCharCode(0x2716)} ${'n'.repeat(100)}`;
+    const nodeLines = [L(nodeTitle, 'error'), L(`  Error: ${pad(nodeTitle.length + ' -- '.length + 'Error: '.length)}${mark} and more`, 'error')];
+    const repeated = [L(`Error: ${'r'.repeat(500 - 'Error: '.length - 4)}${mark} tail`, 'error', {repeats: 3})];
+    for (const lines of [mocha, nodeLines, repeated]) {
+      const out = firstErrorOf({failingStep: S, lines});
+      assert.ok(out.length <= 500, `${out.length}: ${out.slice(-40)}`);
+      noSplitMark(out, mark);
+    }
   }
+});
+
+test('a long test title never pushes its error out: mocha\'s and node\'s pairs keep the error, the title cut first', () => {
+  const title = `  1) suite ${'t'.repeat(600)}`;
+  const mocha = [L(title, 'error', {failure: 1}), L('  Error: the actual failure', 'error', {failure: 1})];
+  assert.ok(firstErrorOf({failingStep: S, lines: mocha}).endsWith(' -- Error: the actual failure'));
+  const nodeLines = [L(`${String.fromCharCode(0x2716)} ${'n'.repeat(600)}`, 'error'), L('  Error: the actual failure', 'error')];
+  assert.ok(firstErrorOf({failingStep: S, lines: nodeLines}).endsWith(' -- Error: the actual failure'));
+});
+
+test('after ch-step-redact\'s pass: cut again, and a tag its plain cut split taken off before the ellipsis', () => {
+  const {settleFirstError} = require('../lib/chain');
+  assert.strictEqual(settleFirstError('Error: short'), 'Error: short');
+  const grown = `Error: ${'x'.repeat(490)}<githubToken> more`;
+  assert.strictEqual(settleFirstError(grown), `Error: ${'x'.repeat(490)}${ELLIPSIS}`);
+  const split = `Error: ${'x'.repeat(488)}<githu${ELLIPSIS}`;
+  assert.strictEqual(settleFirstError(split), `Error: ${'x'.repeat(488)}${ELLIPSIS}`);
 });
