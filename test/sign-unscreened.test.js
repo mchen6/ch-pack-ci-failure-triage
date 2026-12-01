@@ -247,3 +247,31 @@ test('two steps whose names screen alike: the first error is the failing step\'s
   assert.strictEqual(firstErrorOf({failingStep: S, failingStepSource: {step: 2}, lines}), 'Error: from the second deploy');
   assert.strictEqual(firstErrorOf({failingStep: S, failingStepSource: {step: 0}, lines}), 'Error: from the first deploy');
 });
+
+// The answer's own step name (run.step, failed_jobs[].step): never a run step's command as GitHub names it. Read,
+// it is error-patterns' screened name for the failed step; unread, a run step's label and a placeholder; a step
+// given its own `name:` shows that name when its log isn't read. (The reviewer's repro.)
+test('a value in a run step\'s command reaches no part of the answer, failed_jobs and run.step included: the log read (screened) or not (a placeholder)', async () => {
+  const v = mixed('step-answer');
+  const name = `Run deploy --key ${v}`;
+  const read = (await go([stepRun(30, 100, name)])).output;
+  assert.ok(!JSON.stringify(read).includes(v), JSON.stringify(read).slice(0, 600));
+  assert.strictEqual(read.run.step, 'Run deploy --key <withheld>');
+  assert.strictEqual(read.failed_jobs[0].step, 'Run deploy --key <withheld>');
+  for (const log of ['expired', 'unavailable']) {
+    const unread = {id: 29, conclusion: 'failure', at: at(99), jobs: [{id: 290, name: 'deploy', step: name, log}]};
+    const {output} = await go([stepRun(30, 100, name), unread]);
+    assert.ok(!JSON.stringify(output).includes(v), `${log}: ${JSON.stringify(output).slice(0, 600)}`);
+  }
+  // (the triaged job's own log unread: run.step and its job's step are the placeholder)
+  const own = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', step: name, log: 'expired'}]}]);
+  assert.ok(!JSON.stringify(own.output).includes(v), JSON.stringify(own.output).slice(0, 600));
+  assert.deepStrictEqual([own.output.run.step, own.output.failed_jobs[0].step], ['Run (command not shown)', 'Run (command not shown)']);
+});
+
+test('a step given its own name: shown by that name when its log isn\'t read; by error-patterns\' screened name when it is', async () => {
+  const unread = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', step: 'Deploy to staging', log: 'expired'}]}]);
+  assert.strictEqual(unread.output.run.step, 'Deploy to staging');
+  const read = await go([{id: 30, conclusion: 'failure', at: at(100), jobs: [{id: 300, name: 'deploy', step: 'Deploy to staging', log: headerLog('Run ./deploy.sh staging', fail('  could not connect to the queue'))}]}]);
+  assert.strictEqual(read.output.run.step, 'Run ./deploy.sh staging');
+});

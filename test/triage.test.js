@@ -34,7 +34,9 @@ test('the latest failed run is triaged end to end, from the recorded server', as
   const {output} = await go(gh, {repo: 'mchen6/countinghouse'});
   assert.deepStrictEqual(Object.keys(output), ['summary', 'run', 'failed_jobs', 'passed_jobs', 'errors', 'history', 'owner_hint', 'coverage']);
   assert.strictEqual(output.run.id, '42775507169');
-  assert.strictEqual(output.run.step, 'Run functional tests');
+  // (a step named "Run functional tests" whose log names no failing step: GitHub's name can't tell it from a run
+  // step's "Run <command>", so it is shown as an unread run step is)
+  assert.strictEqual(output.run.step, 'Run (command not shown)');
   assert.strictEqual(output.run.workflow, 'CI');
   // several failed jobs: each has its own verdict, and none stands for the run
   assert.strictEqual(output.history, null);
@@ -597,7 +599,10 @@ test('a token in a later job\'s step header, cut by log-clean, never reaches the
     {id: 92, name: 'deploy', step: 'Push', log: headerLog(header, ['Error: push refused'])}]})];
   const {output} = await go(world({runs}), {});
   assert.ok(!JSON.stringify(output).includes(token.slice(0, 8)), JSON.stringify(output.failed_jobs));
-  assert.strictEqual(output.failed_jobs[1].step, 'Push', 'GitHub\'s step name, not the cut header');
+  // (error-patterns names the failed step: its screened name, a long header's placeholder -- never GitHub's own
+  // `name:`, which can hold an evaluated expression, nor the cut header)
+  // (the hex the key made, withheld; the bracket after it can go with it)
+  assert.ok(output.failed_jobs[1].step.startsWith('(a step name over 200 characters, <withheld>'), output.failed_jobs[1].step);
 });
 
 // (the medium on the round) a cut name reaches no part past redact: it is

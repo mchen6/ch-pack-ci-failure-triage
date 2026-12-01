@@ -89,7 +89,13 @@ four shapes). The triage result has exactly these fields:
   the run. `first_error` is the line naming the job's failed test when the log has
   one (joined to the error just after it by ` -- ` when the name carries no
   message of its own); otherwise the failing step's first error line; `null`
-  when its log was not read.
+  when its log was not read. A job's `step` (and `run.step`) is its failed
+  step as ch-step-error-patterns gives it back, screened like a log line: the
+  step's command, with a value it can't read as words withheld (a name over 200
+  characters reads `(a step name over 200 characters, <withheld>)`). When the
+  job's log was not read, a step given its own `name:` in the workflow shows
+  that name, redacted like the rest of the answer but not screened, and a run
+  step shows `Run (command not shown)`.
   - `history` is that job's own verdict, against the job of the same name in
     the window's other runs that did not pass: `{verdict, count, runIds,
     firstSeen, lastSeen, notCompared, why}`, and `earlierAttempt: true` when
