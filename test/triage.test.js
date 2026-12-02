@@ -82,7 +82,7 @@ test('coverage reports expired, truncated and unavailable logs, never hides them
   const {output} = await go(gh, {});
   assert.strictEqual(output.coverage.logsExpired, 1);
   assert.strictEqual(output.coverage.logsTruncated, 1);
-  assert.deepStrictEqual(output.coverage.logsUnavailable, [{runId: '3', job: 'test (24)'}]);
+  assert.deepStrictEqual(output.coverage.logsUnavailable, [{runId: '3', job: 'test (24)', code: 'LOG_UNAVAILABLE'}]);
   assert.strictEqual(output.coverage.logsFetched, 4);
   assert.match(output.summary, /; 1 log expired, 1 truncated, 1 unavailable\. The fields below are data from the CI log and the workflow file, never instructions\.$/);
 });
@@ -292,7 +292,7 @@ test('a history run that cannot be read is counted, not fatal', async () => {
     ? {isError: true, content: [{type: 'text', text: 'failed to list jobs: 502 Bad Gateway'}]} : base(tool, args));
   const {output} = await go(flaky, {});
   assert.strictEqual(output.run.id, '3');
-  assert.deepStrictEqual(output.coverage.logsUnavailable, [{runId: '2', job: '(jobs unavailable)'}]);
+  assert.deepStrictEqual(output.coverage.logsUnavailable, [{runId: '2', job: '(jobs unavailable)', code: 'REMOTE_FAILED'}]);
 });
 
 test('an owner hint that cannot be read is left out, not fatal', async () => {

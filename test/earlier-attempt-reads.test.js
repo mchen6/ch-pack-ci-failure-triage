@@ -119,7 +119,7 @@ test('within the listings pool: max_logs 2 reads two re-run successes\' attempts
 // From /code-review medium on the attempt reads.
 test('an attempt read GitHub\'s side does not answer is reported as a listing is, and bounded with them', async () => {
   const out = await ask(world({runs: [picked, rerun(5, '2026-11-05T10:00:00Z', [{attempt: 1, passed: [JOB]}], ), pass(4, '2026-11-04T10:00:00Z')].map((r) => (r.id === 5 ? {...r, earlierUnavailable: true} : r))}), root());
-  assert.deepStrictEqual(out.coverage.logsUnavailable, [{runId: '5', job: '(jobs unavailable)'}]);
+  assert.deepStrictEqual(out.coverage.logsUnavailable, [{runId: '5', job: '(jobs unavailable)', code: 'REMOTE_FAILED'}]);
   assert.deepStrictEqual([h(out).verdict, h(out).notCompared], ['unknown', 1]);
 });
 
