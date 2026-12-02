@@ -54,7 +54,7 @@
     "@countinghouse/ch-step-failure-signature": "file:test/fixtures/parts/countinghouse-ch-step-failure-signature-0.2.2.tgz",
     "@countinghouse/ch-step-log-clean": "file:test/fixtures/parts/countinghouse-ch-step-log-clean-0.2.4.tgz",
     "@countinghouse/ch-step-owner-hint": "file:test/fixtures/parts/countinghouse-ch-step-owner-hint-0.1.2.tgz",
-    "@countinghouse/ch-step-redact": "file:test/fixtures/parts/countinghouse-ch-step-redact-0.2.6.tgz",
+    "@countinghouse/ch-step-redact": "file:test/fixtures/parts/countinghouse-ch-step-redact-0.2.7.tgz",
     "@countinghouse/ch-step-report": "file:test/fixtures/parts/countinghouse-ch-step-report-0.5.0.tgz",
     "countinghouse": "git+https://github.com/mchen6/countinghouse.git#7965c3a7fdb3c10da0cf8a955a515f20c3c49c35"
   },
