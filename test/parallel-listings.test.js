@@ -96,7 +96,7 @@ test('a listing refused for a rate limit stops every further GitHub call: the ca
   const after = gh.seen.slice(gh.seen.findIndex((s) => s.args.resource_id === '26') + 1);
   assert.deepStrictEqual(after.filter((s) => s.tool !== 'actions_list' || s.args.method !== 'list_workflow_jobs').map((s) => s.tool), [], 'no log, no commit read after it');
   assert.strictEqual(output.coverage.capHit, true);
-  assert.deepStrictEqual(output.coverage.logsUnavailable, [{runId: '26', job: '(jobs unavailable)'}]);
+  assert.deepStrictEqual(output.coverage.logsUnavailable, [{runId: '26', job: '(jobs unavailable)', code: 'REMOTE_FAILED'}]);
   assert.strictEqual(output.failed_jobs[0].history.verdict, 'unknown');
   assert.strictEqual(output.owner_hint, null, 'no commit asked for');
 });
@@ -130,7 +130,7 @@ test('a listing the remote does not answer (REMOTE_TIMEOUT, REMOTE_UNREACHABLE) 
     const gh = world({runs: runs()});
     const wrap = (address, args, call) => (address.endsWith('githubService.failedJobs') && args.runId === '27' ? Promise.reject(new CountinghouseError(code)) : call(address, args));
     const {output} = await go(gh, {}, {wrap});
-    assert.deepStrictEqual(output.coverage.logsUnavailable, [{runId: '27', job: '(jobs unavailable)'}], code);
+    assert.deepStrictEqual(output.coverage.logsUnavailable, [{runId: '27', job: '(jobs unavailable)', code}], code);
   }
 });
 
@@ -176,7 +176,7 @@ test('every refusal from GitHub\'s side counts as not compared: a run of too man
       return call(address, args);
     };
     const {output} = await go(gh, {}, {wrap});
-    assert.deepStrictEqual(output.coverage.logsUnavailable, [where === 'failedJobs' ? {runId: '27', job: '(jobs unavailable)'} : {runId: '28', job: 'test (24)'}], `${code} on ${where}`);
+    assert.deepStrictEqual(output.coverage.logsUnavailable, [where === 'failedJobs' ? {runId: '27', job: '(jobs unavailable)', code} : {runId: '28', job: 'test (24)', code}], `${code} on ${where}`);
   }
 });
 
@@ -296,7 +296,7 @@ test('an older run\'s answer the runtime refuses as output (shape, size) counts 
       return call(address, args);
     };
     const {output} = await go(world({runs: runs()}), {}, {wrap});
-    assert.deepStrictEqual(output.coverage.logsUnavailable, [where === 'failedJobs' ? {runId: '27', job: '(jobs unavailable)'} : {runId: '28', job: 'test (24)'}], `${code} on ${where}`);
+    assert.deepStrictEqual(output.coverage.logsUnavailable, [where === 'failedJobs' ? {runId: '27', job: '(jobs unavailable)', code} : {runId: '28', job: 'test (24)', code}], `${code} on ${where}`);
   }
 });
 

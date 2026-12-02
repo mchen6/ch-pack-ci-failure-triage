@@ -205,7 +205,7 @@ five shapes). The triage result has exactly these fields:
   - `runsUnplaced` counts the listed runs that might be this workflow's but
     couldn't be placed, because their workflow or the event that started them
     can't be told.
-  - `logsUnavailable` is a list of `{runId, job}`.
+  - `logsUnavailable` is a list of `{runId, job}`, each with `code`, the error code that kept that log from being read, when there is one. A code the pack doesn't recognise, on a log or a job list of an earlier run, still lists it here and never fails the triage.
   - `capHit` says the history was not read in full: max_logs was reached, 50
     logs or job lists could not be had, or GitHub answered with a rate limit,
     after which the triage asks GitHub nothing more. The runs not read count as

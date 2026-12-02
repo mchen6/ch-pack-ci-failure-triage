@@ -1333,7 +1333,7 @@ for (const part of ['clean', 'redact', 'extract', 'sign']) {
       const output = await asked(refusing(ADDRESSES[part], coded(code))(world({runs: [target(), run(1, 10, [job('test', FAIL('t poison'))])]})));
       const h = byName(output).test;
       assert.deepStrictEqual([h.verdict, h.why, h.notCompared], ['unknown', 'history_not_compared', 1]);
-      assert.deepStrictEqual(output.coverage.logsUnavailable, [{runId: '1', job: 'test'}]);
+      assert.deepStrictEqual(output.coverage.logsUnavailable, [{runId: '1', job: 'test', code}]);
     });
   }
 }
@@ -1341,7 +1341,7 @@ for (const part of ['clean', 'redact', 'extract', 'sign']) {
 test('a part refuses the log of another job of the triaged run: that job says so, and the call answers', async() => {
   const output = await asked(refusing(ADDRESSES.extract, coded('INPUT_REJECTED'))(world({runs: [run(2, 20, [job('test', FAIL('t one')), job('lint', FAIL('t poison'))])]})));
   assert.deepStrictEqual([byName(output).test.verdict, byName(output).lint.verdict, byName(output).lint.why], ['new', 'unknown', 'own_log_not_read']);
-  assert.deepStrictEqual(output.coverage.logsUnavailable, [{runId: '2', job: 'lint'}]);
+  assert.deepStrictEqual(output.coverage.logsUnavailable, [{runId: '2', job: 'lint', code: 'INPUT_REJECTED'}]);
 });
 
 test('a match in another run still counts beside a log a part refuses', async() => {
@@ -1367,7 +1367,7 @@ test('an error that is no refusal of the log fails the call: a fault, a cancel, 
 test('a truncated log a part refuses is counted once, as unavailable', async() => {
   const runs = [target(), {...run(1, 10, [{...job('test', FAIL('t poison')), truncate: 5}])}];
   const output = await asked(refusing(ADDRESSES.clean, coded('INPUT_REJECTED'))(world({runs})));
-  assert.deepStrictEqual([output.coverage.logsTruncated, output.coverage.logsUnavailable], [0, [{runId: '1', job: 'test'}]]);
+  assert.deepStrictEqual([output.coverage.logsTruncated, output.coverage.logsUnavailable], [0, [{runId: '1', job: 'test', code: 'INPUT_REJECTED'}]]);
 });
 
 test('a refused log leaves nothing in the cache, and none of its error in the answer', async() => {
