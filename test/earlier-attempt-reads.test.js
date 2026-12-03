@@ -286,17 +286,14 @@ test('a re-run success at attempt 3, its attempts before never seen: not compare
   }
 });
 
-test('the triaged run at attempt 2 with no signed job, its attempt 1 showing no job: read at most once, never on every call', async () => {
+test('the triaged run at attempt 2 with no signed job, its attempt 1 showing no job: never read, call after call', async () => {
   const dataRoot = root();
   const unsigned = () => ({...picked, attempt: 2, earlier: [], jobs: [{...picked.jobs[0], log: 'expired'}]});
-  let listings = 0;
-  for (let call = 1; call <= 3; call++) {
+  for (let call = 1; call <= 2; call++) {
     const gh = world({runs: [unsigned(), pass(4, '2026-11-04T10:00:00Z')]});
     const out = await ask(gh, dataRoot);
-    assert.strictEqual(h(out).verdict, 'unknown', `call ${call}`);
-    listings += listedRun(gh, '9');
+    assert.deepStrictEqual([h(out).verdict, h(out).why, listedRun(gh, '9')], ['unknown', 'own_log_not_read', 0], `call ${call}`);
   }
-  assert.ok(listings <= 1, `attempt 1 of run 9 listed ${listings} times in three calls`);
 });
 
 test('a re-run success at attempt 2 whose record before carried the gap mark: attempt 1 read once clears it, the next call lists nothing', async () => {
