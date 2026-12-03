@@ -1,6 +1,6 @@
 # The parts, as tarballs
 
-The scenario's tests run the real step and access handlers in-process. Each part is `npm pack` of its repository's `main` at the commit below, used here as a `file:` devDependency, so the tests run the version the next release publishes. A row that names a tag is a version already on npm: its tarball's integrity is the one npm serves for that version. The other rows are builds of `main` not yet published. To refresh one: `npm pack` the new commit, replace the file, point its `file:` devDependency in package.json at the new file name, run `npm install` so package-lock.json takes its integrity, and update its row.
+The scenario's tests run the real step and access handlers in-process. Each part is a tarball of its repository's `main` at the commit below, used here as a `file:` devDependency. A row that names a tag is a version already on npm, unchanged since: its tarball's integrity is the one npm serves for that version. The other rows are builds of `main` not yet published, the version the next release publishes. To refresh one: `npm pack` the new commit (for a published version, `npm pack @countinghouse/<part>@<version>` takes npm's own tarball; check its sha512 against `npm view @countinghouse/<part>@<version> dist.integrity`), replace the file, point its `file:` devDependency in package.json at the new file name, run `npm install` so package-lock.json takes its integrity, and update its row.
 
 | Package | Repository at | File | Integrity |
 |---|---|---|---|
