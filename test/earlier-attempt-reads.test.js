@@ -271,3 +271,44 @@ test('another failed run at attempt 3, its attempts before never seen: not compa
   assert.deepStrictEqual([h(out).verdict, h(out).why, h(out).notCompared], ['unknown', 'history_not_compared', 1]);
   assert.deepStrictEqual(allListings(gh), [], 'no attempt read');
 });
+
+// An attempt read that can't vouch for the run is never spent: it would be spent again on every call, one listing
+// filtered "all" each, for a record that still reads as an attempt unseen.
+const listedRun = (gh, id) => allListings(gh).filter((s) => s.args.resource_id === id).length;
+test('a re-run success at attempt 3, its attempts before never seen: not compared, and no listing spent on it, call after call', async () => {
+  const dataRoot = root();
+  const at3 = () => ({...rerun(5, '2026-11-05T10:00:00Z', [{attempt: 1, passed: [JOB]}, {attempt: 2, passed: [JOB]}]), attempt: 3});
+  for (let call = 1; call <= 2; call++) {
+    const gh = world({runs: [picked, at3(), pass(4, '2026-11-04T10:00:00Z')]});
+    const out = await ask(gh, dataRoot);
+    assert.deepStrictEqual([h(out).verdict, h(out).why, h(out).notCompared], ['unknown', 'history_not_compared', 1], `call ${call}`);
+    assert.strictEqual(listedRun(gh, '5'), 0, `call ${call}: no attempt of run 5 read`);
+  }
+});
+
+test('the triaged run at attempt 2 with no signed job, its attempt 1 showing no job: read at most once, never on every call', async () => {
+  const dataRoot = root();
+  const unsigned = () => ({...picked, attempt: 2, earlier: [], jobs: [{...picked.jobs[0], log: 'expired'}]});
+  let listings = 0;
+  for (let call = 1; call <= 3; call++) {
+    const gh = world({runs: [unsigned(), pass(4, '2026-11-04T10:00:00Z')]});
+    const out = await ask(gh, dataRoot);
+    assert.strictEqual(h(out).verdict, 'unknown', `call ${call}`);
+    listings += listedRun(gh, '9');
+  }
+  assert.ok(listings <= 1, `attempt 1 of run 9 listed ${listings} times in three calls`);
+});
+
+test('a re-run success at attempt 2 whose record before carried the gap mark: attempt 1 read once clears it, the next call lists nothing', async () => {
+  const dataRoot = root();
+  // (first listed failed at attempt 2 with no failed job: a no-jobs record, its attempt 1 unseen)
+  const noJobs = {id: 5, conclusion: 'failure', attempt: 2, at: '2026-11-05T10:00:00Z', jobs: []};
+  await ask(world({runs: [picked, noJobs, pass(4, '2026-11-04T10:00:00Z')]}), dataRoot);
+  const runs = () => [picked, rerun(5, '2026-11-05T10:00:00Z', [{attempt: 1, passed: [JOB]}]), pass(4, '2026-11-04T10:00:00Z')];
+  const first = world({runs: runs()});
+  assert.strictEqual(h(await ask(first, dataRoot)).verdict, 'new');
+  assert.strictEqual(listedRun(first, '5'), 1, 'premise: attempt 1 read once');
+  const gh = world({runs: runs()});
+  const again = await ask(gh, dataRoot);
+  assert.deepStrictEqual([h(again).verdict, listedRun(gh, '5')], ['new', 0]);
+});
