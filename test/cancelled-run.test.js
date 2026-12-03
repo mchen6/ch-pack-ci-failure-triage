@@ -288,3 +288,101 @@ test('a cancelled job\'s name cut for the answer never splits a character', asyn
   const [u] = output.coverage.logsUnavailable;
   assert.ok(u.job.endsWith('\u{1F600}…') && Array.from(u.job).length === 200, JSON.stringify(u.job.slice(-4)));
 });
+
+// A cancelled job's log past retention (410) is remembered as the history's
+// is: the next call doesn't fetch it again, and still counts it expired. A
+// 404 is read again, as the history's is.
+async function twice(runs, input, jobId) {
+  const dataRoot = tmp();
+  const calls = [];
+  for (let call = 0; call < 2; call++) {
+    const gh = world({runs});
+    const output = await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false, ...input}, makeCtx(gh), {dataRoot});
+    assert.ok(validate(output), JSON.stringify(validate.errors));
+    calls.push({output, fetched: gh.seen.filter((x) => x.tool === 'get_job_logs' && String(x.args.job_id) === String(jobId)).length});
+  }
+  return calls;
+}
+const expiredRun = (id, m, log, extra = {}) => recorded(id, m, '2026-12-01T19:25:13Z', {jobs: [cancelledJob('2026-12-01T19:25:13Z', {id: Number(`${id}1`), log})], ...extra});
+
+for (const [what, runs, input, jobId] of [
+  ['no failed run in the window', [expiredRun(904, 60, 'expired')], {}, 9041],
+  ['the cancelled run named', [expiredRun(904, 60, 'expired-client')], {runId: '904'}, 9041],
+  ['cancelled_since', [expiredRun(901, 60, 'expired', {branch: 'main'}),
+    {id: 900, conclusion: 'failure', at: at(50), branch: 'main', jobs: [{id: 9001, name: 'test (24)', step: 'Run npm test', log: LOG.replace('##[error]The operation was canceled.', '  Error: boom')}]}], {}, 9011]
+]) {
+  test(`a cancelled job's 410 log is remembered (${what}): the next call doesn't fetch it, and still counts it expired`, async () => {
+    const [first, second] = await twice(runs, input, jobId);
+    assert.strictEqual(first.fetched, 1);
+    assert.strictEqual(first.output.coverage.logsExpired, 1);
+    assert.strictEqual(second.fetched, 0, 'fetched again');
+    assert.strictEqual(second.output.coverage.logsExpired, 1, 'still said');
+    assert.strictEqual(second.output.coverage.cacheHits - first.output.coverage.cacheHits, 1, 'a cache hit');
+  });
+}
+
+test('a cancelled job\'s 404 log is read again on the next call', async () => {
+  const [first, second] = await twice([expiredRun(904, 60, 'gone')], {}, 9041);
+  assert.strictEqual(first.fetched, 1);
+  assert.strictEqual(second.fetched, 1);
+  assert.strictEqual(second.output.coverage.logsExpired, 1);
+});
+
+// (a cache it can't read or write costs a read next time, never the answer)
+for (const [what, spoil] of [
+  ['a cache file that is not JSON', (file) => { fs.mkdirSync(path.dirname(file), {recursive: true}); fs.writeFileSync(file, '{not json'); }],
+  ['a cache that can be neither moved aside nor written', (file) => { fs.mkdirSync(path.dirname(file), {recursive: true}); fs.writeFileSync(file, '{not json'); fs.chmodSync(path.dirname(file), 0o555); }]
+]) {
+  // (a folder's mode is no bar on Windows, or to root)
+  const bars = !what.includes('neither') || (process.platform !== 'win32' && process.getuid() !== 0);
+  test(`a cancelled job's 410 with ${what}: the same answer, no throw`, {skip: !bars && 'a folder mode is no bar here'}, async () => {
+    const runs = [expiredRun(904, 60, 'expired')];
+    const clean = (await twice(runs, {}, 9041))[0].output;
+    const dataRoot = tmp();
+    const file = path.join(dataRoot, 'acme__widgets', 'fingerprints.json');
+    spoil(file);
+    try {
+      const gh = world({runs});
+      const output = await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false}, makeCtx(gh), {dataRoot});
+      assert.deepStrictEqual(output, clean);
+      // (the spoiled file: set aside and started afresh, or, where it can't be, left as it was)
+      if (what.includes('neither')) assert.strictEqual(fs.readFileSync(file, 'utf8'), '{not json');
+      else assert.strictEqual(fs.readdirSync(path.dirname(file)).filter((f) => f.startsWith('fingerprints.json.unreadable-')).length, 1);
+    } finally {
+      fs.chmodSync(path.dirname(file), 0o755);
+    }
+  });
+}
+
+test('a cancelled run\'s answer says the history was rebuilt when its read of the cache set an older one aside', async () => {
+  const dataRoot = tmp();
+  const file = path.join(dataRoot, 'acme__widgets', 'fingerprints.json');
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  fs.writeFileSync(file, JSON.stringify({version: 1, runs: {}}));
+  const gh = world({runs: [expiredRun(904, 60, 'expired')]});
+  const output = await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false}, makeCtx(gh), {dataRoot});
+  assert.strictEqual(output.status, 'run-cancelled');
+  assert.strictEqual(output.coverage.historyRebuilt, true);
+});
+
+test('a cancelled run none of whose jobs ran a step leaves the cache file as it was', async () => {
+  const dataRoot = tmp();
+  const file = path.join(dataRoot, 'acme__widgets', 'fingerprints.json');
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  fs.writeFileSync(file, JSON.stringify({version: 1, runs: {}}));
+  const empty = {...recorded(904, 60, null), jobs: [{...cancelledJob(null), id: 9041, startedAt: null, steps: STEPS.map((st) => ({...st, conclusion: 'skipped'}))}]};
+  await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false}, makeCtx(world({runs: [empty]})), {dataRoot});
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), JSON.stringify({version: 1, runs: {}}));
+});
+
+test('a cancelled job\'s 410 never replaces what the cache already holds for that job', async () => {
+  const dataRoot = tmp();
+  const file = path.join(dataRoot, 'acme__widgets', 'fingerprints.json');
+  const held = {jobId: 9041, unsigned: true, commit: 'c'.repeat(40), createdAt: '2026-12-01T18:00:00Z'};
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  fs.writeFileSync(file, JSON.stringify({version: 3, runs: {'904/9041': held}}));
+  const gh = world({runs: [expiredRun(904, 60, 'expired')]});
+  const output = await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false}, makeCtx(gh), {dataRoot});
+  assert.strictEqual(output.coverage.logsExpired, 1);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).runs['904/9041'], held);
+});
