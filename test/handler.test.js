@@ -206,6 +206,35 @@ test('each refusal about the caller\'s input is kind \'caller\'; a failing serve
     (err) => err.code === 'REMOTE_FAILED' && err.kind !== 'caller' && err.details != null && err.details.serverText === bad);
 });
 
+// A repository's 404 is read from the access part's details.status, its one
+// reading of GitHub's text (the pack keeps no copy): GitHub's client form too,
+// whatever its message, empty or lowercase.
+test('a 404 in any form the access part reads is REPO_NOT_FOUND: GitHub\'s client form, its message empty or lowercase', async () => {
+  const one = [{id: 1, conclusion: 'failure', at: '2026-11-10T00:00:00Z', jobs: [{id: 10, name: 't', step: 'Run x', log: runnerLog('Run x', ['boom'])}]}];
+  const answering = (text) => {
+    const gh = world({runs: one});
+    const g = (tool, args) => (tool === 'actions_list' && args.method === 'list_workflow_runs' ? {isError: true, content: [{type: 'text', text}]} : gh(tool, args));
+    g.seen = gh.seen;
+    return g;
+  };
+  for (const text of ['failed to list workflow runs: GET https://github.invalid/repos/acme/nope/actions/runs: 404  []',
+    'failed to list workflow runs: GET https://github.invalid/repos/acme/nope/actions/runs: 404 not found []']) {
+    await assert.rejects(triage({repo: 'acme/nope'}, makeCtx(answering(text))), (err) => err.code === 'REPO_NOT_FOUND' && err.kind === 'caller', text);
+  }
+});
+
+test('a listing refused without details.status (an access part before it) passes on as it came, never REPO_NOT_FOUND', async () => {
+  const {CountinghouseError} = require('countinghouse/lib/countinghouse-error');
+  const text = 'failed to list workflow runs: GET https://github.invalid/repos/acme/nope/actions/runs: 404 Not Found []';
+  const ctx = makeCtx(world({runs: []}));
+  const call = ctx.call;
+  ctx.call = async (address, input) => {
+    if (address === 'ch-access-github/githubService.listRuns') throw CountinghouseError.moduleOwn('REMOTE_FAILED', 'GitHub\'s server could not list the runs of acme/nope', {serverText: text}, null);
+    return call(address, input);
+  };
+  await assert.rejects(triage({repo: 'acme/nope'}, ctx), (err) => err.code === 'REMOTE_FAILED' && err.details != null && err.details.serverText === text);
+});
+
 // The window: default 100, at most 300, listed through ch-access-github's listRuns in pages of 100 (one call
 // for up to 100, up to three for 300)
 test('the window defaults to 100 and reaches 300 through listRuns', async () => {

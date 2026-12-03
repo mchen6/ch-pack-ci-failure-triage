@@ -101,6 +101,18 @@ test('a listing refused for a rate limit stops every further GitHub call: the ca
   assert.strictEqual(output.owner_hint, null, 'no commit asked for');
 });
 
+// (a rate limit wins over GitHub's status in the access part's reading: a 5xx
+// whose text names one is a rate limit, details.rateLimited, and stops the calls)
+test('a listing refused with a 502 that names a rate limit stops every further GitHub call too', async () => {
+  const limited502 = (id) => `failed to list workflow jobs: GET https://github.invalid/repos/acme/widgets/actions/runs/${id}/jobs: 502 Bad Gateway: API rate limit exceeded []`;
+  const gh = slow(world({runs: runs(), commits: {}}), {answer: (id) => (id === '26' ? refused(limited502(id)) : null)});
+  const {output} = await go(gh, {});
+  assert.deepStrictEqual(gh.order, ['30', '29', '28', '27', '26']);
+  const after = gh.seen.slice(gh.seen.findIndex((s) => s.args.resource_id === '26') + 1);
+  assert.deepStrictEqual(after.filter((s) => s.tool !== 'actions_list' || s.args.method !== 'list_workflow_jobs').map((s) => s.tool), [], 'no log, no commit read after it');
+  assert.strictEqual(output.coverage.capHit, true);
+});
+
 test('a history log refused for a rate limit stops every further GitHub call too', async () => {
   const gh = world({runs: runs()});
   const limited = async (tool, args) => (tool === 'get_job_logs' && String(args.job_id) === '280'
