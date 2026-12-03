@@ -323,6 +323,73 @@ test('an expired log is remembered: the next call does not fetch it again', asyn
   assert.strictEqual(second.output.coverage.logsExpired, 1, 'still said');
 });
 
+// Only a 410 (past retention) is remembered for good. A 404 may be a log
+// that is gone, or one the token can't see this time: it is counted as
+// expired in this call and read again in the next.
+test('an expired log is remembered in either form of its 410', async () => {
+  const runs = [run(3, 'failure', 3, {jobs: [job(30, FAIL(1))]}), run(2, 'failure', 2, {jobs: [job(20, 'expired-client')]})];
+  const first = await go(world({runs}), {});
+  assert.strictEqual(first.output.coverage.logsExpired, 1);
+  const again = world({runs});
+  const second = await go(again, {}, first.dataRoot);
+  assert.strictEqual(again.logsFetched(), 1, 'only the latest');
+  assert.strictEqual(second.output.coverage.logsExpired, 1, 'still said');
+});
+
+for (const kind of ['gone', 'gone-client']) {
+  test(`a log GitHub answers 404 for (${kind}) is expired in this call only: the next reads it again`, async () => {
+    const runs = [run(3, 'failure', 3, {jobs: [job(30, FAIL(1))]}), run(2, 'failure', 2, {jobs: [job(20, kind)]})];
+    const first = await go(world({runs}), {});
+    assert.strictEqual(first.output.coverage.logsExpired, 1, 'said in this call');
+    assert.ok(!jobEntries(JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'))).some((e) => e.expired === true), 'not remembered');
+    const again = world({runs});
+    const second = await go(again, {}, first.dataRoot);
+    assert.strictEqual(again.logsFetched(), 2, 'read again');
+    assert.strictEqual(second.output.coverage.logsExpired, 1, 'and said again');
+    // (and once it reads, it counts as any log does)
+    const back = world({runs: [runs[0], run(2, 'failure', 2, {jobs: [job(20, FAIL(1))]})]});
+    const third = await go(back, {}, first.dataRoot);
+    assert.strictEqual(back.logsFetched(), 2);
+    assert.strictEqual(third.output.coverage.logsExpired, 0);
+  });
+}
+
+// (an access part from before expiredStatus says expired without which: none
+// is remembered, the safe side)
+test('an expiry that does not say its status is counted, not remembered', async () => {
+  const where = require.resolve('@countinghouse/ch-access-github/handlers/githubService/jobLog.js');
+  const real = require(where);
+  require.cache[where].exports = async (input, partCtx) => {
+    const answer = await real(input, partCtx);
+    const {expiredStatus, ...older} = answer.output;
+    return {...answer, output: older};
+  };
+  try {
+    const runs = [run(3, 'failure', 3, {jobs: [job(30, FAIL(1))]}), run(2, 'failure', 2, {jobs: [job(20, 'expired')]})];
+    const first = await go(world({runs}), {});
+    assert.strictEqual(first.output.coverage.logsExpired, 1);
+    const again = world({runs});
+    await go(again, {}, first.dataRoot);
+    assert.strictEqual(again.logsFetched(), 2, 'read again');
+  } finally {
+    require.cache[where].exports = real;
+  }
+});
+
+// (an expiry an earlier version remembered can't say its status: it is kept,
+// whatever GitHub would answer now)
+test('an expiry remembered before is honoured: a 404 the cache already holds is not read again', async () => {
+  const runs = [run(3, 'failure', 3, {jobs: [job(30, FAIL(1))]}), run(2, 'failure', 2, {jobs: [job(20, 'expired')]})];
+  const first = await go(world({runs}), {});
+  const cached = jobEntries(JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'))).filter((e) => e.expired === true);
+  assert.strictEqual(cached.length, 1);
+  assert.deepStrictEqual(Object.keys(cached[0]).sort(), ['commit', 'createdAt', 'expired', 'jobId'], 'the shape earlier versions wrote');
+  const again = world({runs: [runs[0], run(2, 'failure', 2, {jobs: [job(20, 'gone')]})]});
+  const second = await go(again, {}, first.dataRoot);
+  assert.strictEqual(again.logsFetched(), 1, 'only the latest');
+  assert.strictEqual(second.output.coverage.logsExpired, 1);
+});
+
 test('the history window is the runs considered, not the runs listed', async () => {
   const runs = [run(9, 'failure', 9, {jobs: [job(90, FAIL(1))]}), run(8, 'success', 8, {workflow: 'pages build and deployment'}), run(7, 'failure', 7, {jobs: [job(70, FAIL(2))]})];
   const {output} = await go(world({runs}), {});

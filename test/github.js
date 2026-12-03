@@ -37,7 +37,7 @@ function runnerLog(step, lines, exitCode = 1) {
 
 const sha = (n) => n.toString(16).padStart(40, '0');
 
-// runs: [{id, conclusion, workflow?, workflowId? (a number), attempt?, branch?, event? (default push; null: none), at, sha?, jobs?: [{id, name, step, log: string | 'expired' | 'unavailable', truncate?}], passed?: [name],
+// runs: [{id, conclusion, workflow?, workflowId? (a number), attempt?, branch?, event? (default push; null: none), at, sha?, jobs?: [{id, name, step, log: string | 'expired' | 'expired-client' (410) | 'gone' | 'gone-client' (404) | 'unavailable', truncate?}], passed?: [name],
 //   earlier?: [{attempt, jobs?: [as jobs], passed?: [name]}] (what a listing filtered "all" shows of the attempts before)}]
 // commits: {sha: login | null}
 function world({runs, commits = {}}) {
@@ -90,6 +90,10 @@ function world({runs, commits = {}}) {
     if (tool === 'get_job_logs') {
       const job = byJob.get(String(args.job_id));
       if (job.log === 'expired') return failure(`failed to get job logs: failed to get job logs for job ${args.job_id}: unexpected status code: 410 Gone`);
+      // (a 404 is an expiry too, for this call only; and GitHub's client's form of each, from the step before the download)
+      if (job.log === 'gone') return failure(`failed to get job logs: failed to get job logs for job ${args.job_id}: unexpected status code: 404 Not Found`);
+      if (job.log === 'gone-client') return failure(`failed to get job logs: GET https://github.invalid/repos/acme/widgets/actions/jobs/${args.job_id}/logs: 404 Not Found []`);
+      if (job.log === 'expired-client') return failure(`failed to get job logs: GET https://github.invalid/repos/acme/widgets/actions/jobs/${args.job_id}/logs: 410 Gone []`);
       if (job.log === 'unavailable') return failure(`failed to get job logs: failed to get job logs for job ${args.job_id}: unexpected status code: 502 Bad Gateway`);
       const lines = job.log.split('\n').length;
       return text({job_id: args.job_id, logs_content: job.log, message: 'Job logs content retrieved successfully', original_length: lines + (job.truncate || 0)});
