@@ -253,11 +253,11 @@ summary's declared length allows for the report's 520 and these 300).
   start;
 - failed runs;
 - logs fetched;
-- logs expired (past GitHub's retention), truncated by the server, or
-  unavailable for another reason, by run and job. An older run GitHub cannot
-  give, or gives in a shape that can't be used, is counted here; a refusal of
-  the runtime's own (a busy runtime, a validation deadline) fails the call,
-  named, rather than being read as not compared;
+- logs expired (past GitHub's retention, gone, or not visible to the token),
+  truncated by the server, or unavailable for another reason, by run and job.
+  An older run GitHub cannot give, or gives in a shape that can't be used, is
+  counted here; a refusal of the runtime's own (a busy runtime, a validation
+  deadline) fails the call, named, rather than being read as not compared;
 - cache hits;
 - whether a bound stopped a log, or a run's list of failed jobs, being read:
   `max_logs` logs, as many lists, or 50 of either unavailable, or GitHub

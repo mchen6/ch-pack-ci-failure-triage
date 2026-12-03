@@ -326,17 +326,19 @@ test('an expired log is remembered: the next call does not fetch it again', asyn
 // Only a 410 (past retention) is remembered for good. A 404 may be a log
 // that is gone, or one the token can't see this time: it is remembered for a
 // day, then read again (test/expiry-404-reread.test.js has the rest).
-test('an expired log is remembered in either form of its 410', async () => {
-  const runs = [run(3, 'failure', 3, {jobs: [job(30, FAIL(1))]}), run(2, 'failure', 2, {jobs: [job(20, 'expired-client')]})];
-  const first = await go(world({runs}), {});
-  assert.strictEqual(first.output.coverage.logsExpired, 1);
-  const again = world({runs});
-  const second = await go(again, {}, first.dataRoot);
-  assert.strictEqual(again.logsFetched(), 1, 'only the latest');
-  assert.strictEqual(second.output.coverage.logsExpired, 1, 'still said');
-});
+for (const kind of ['expired-client', 'expired-url']) {
+  test(`an expired log is remembered in another form of its 410 (${kind})`, async () => {
+    const runs = [run(3, 'failure', 3, {jobs: [job(30, FAIL(1))]}), run(2, 'failure', 2, {jobs: [job(20, kind)]})];
+    const first = await go(world({runs}), {});
+    assert.strictEqual(first.output.coverage.logsExpired, 1);
+    const again = world({runs});
+    const second = await go(again, {}, first.dataRoot);
+    assert.strictEqual(again.logsFetched(), 1, 'only the latest');
+    assert.strictEqual(second.output.coverage.logsExpired, 1, 'still said');
+  });
+}
 
-for (const kind of ['gone', 'gone-client']) {
+for (const kind of ['gone', 'gone-client', 'gone-url']) {
   test(`a log GitHub answers 404 for (${kind}) is remembered for a day, then read again`, async () => {
     const HOUR = 60 * 60 * 1000;
     const t0 = Date.parse('2026-12-01T12:00:00Z');
