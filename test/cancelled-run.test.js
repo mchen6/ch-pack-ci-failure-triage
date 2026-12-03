@@ -291,15 +291,15 @@ test('a cancelled job\'s name cut for the answer never splits a character', asyn
 
 // A cancelled job's log past retention (410) is remembered as the history's
 // is: the next call doesn't fetch it again, and still counts it expired. A
-// 404 is read again, as the history's is.
-async function twice(runs, input, jobId) {
+// 404 is remembered for a day, as the history's is.
+async function twice(runs, input, jobId, clocks = []) {
   const dataRoot = tmp();
   const calls = [];
   for (let call = 0; call < 2; call++) {
     const gh = world({runs});
-    const output = await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false, ...input}, makeCtx(gh), {dataRoot});
+    const output = await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false, ...input}, makeCtx(gh), {dataRoot, ...(clocks[call] != null ? {now: () => clocks[call]} : {})});
     assert.ok(validate(output), JSON.stringify(validate.errors));
-    calls.push({output, fetched: gh.seen.filter((x) => x.tool === 'get_job_logs' && String(x.args.job_id) === String(jobId)).length});
+    calls.push({output, dataRoot, fetched: gh.seen.filter((x) => x.tool === 'get_job_logs' && String(x.args.job_id) === String(jobId)).length});
   }
   return calls;
 }
@@ -321,11 +321,19 @@ for (const [what, runs, input, jobId] of [
   });
 }
 
-test('a cancelled job\'s 404 log is read again on the next call', async () => {
-  const [first, second] = await twice([expiredRun(904, 60, 'gone')], {}, 9041);
+test('a cancelled job\'s 404 log is remembered for a day, then read again', async () => {
+  const t0 = Date.parse('2026-12-01T12:00:00Z');
+  const day = 24 * 60 * 60 * 1000;
+  const [first, soon] = await twice([expiredRun(904, 60, 'gone')], {}, 9041, [t0, t0 + day - 1]);
   assert.strictEqual(first.fetched, 1);
-  assert.strictEqual(second.fetched, 1);
-  assert.strictEqual(second.output.coverage.logsExpired, 1);
+  assert.strictEqual(soon.fetched, 0, 'within the day');
+  assert.strictEqual(soon.output.coverage.logsExpired, 1);
+  const [, due] = await twice([expiredRun(904, 60, 'gone-client')], {}, 9041, [t0, t0 + day]);
+  assert.strictEqual(due.fetched, 1, 'a day after');
+  assert.strictEqual(due.output.coverage.logsExpired, 1);
+  // (answered 404 again: when, moved on)
+  const seen = JSON.parse(fs.readFileSync(path.join(due.dataRoot, 'acme__widgets', 'fingerprints.json'), 'utf8')).runs['904/9041'];
+  assert.strictEqual(seen.seenAt, new Date(t0 + day).toISOString());
 });
 
 // (a cache it can't read or write costs a read next time, never the answer)
