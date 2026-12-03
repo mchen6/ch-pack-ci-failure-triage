@@ -23,9 +23,9 @@ const runKeys = (c) => Object.keys(c.runs).filter((k) => !k.includes('/')).sort(
 const jobEntries = (c) => Object.entries(c.runs).filter(([k]) => k.includes('/')).map(([, e]) => e);
 const jobKeyOf = (c, runId) => Object.keys(c.runs).find((k) => k.startsWith(`${runId}/`));
 
-async function go(github, input, dataRoot = tmp()) {
+async function go(github, input, dataRoot = tmp(), options = {}) {
   const ctx = makeCtx(github);
-  const output = await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: true, ...input}, ctx, {dataRoot});
+  const output = await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: true, ...input}, ctx, {dataRoot, ...options});
   return {output, ctx, dataRoot};
 }
 
@@ -324,8 +324,8 @@ test('an expired log is remembered: the next call does not fetch it again', asyn
 });
 
 // Only a 410 (past retention) is remembered for good. A 404 may be a log
-// that is gone, or one the token can't see this time: it is counted as
-// expired in this call and read again in the next.
+// that is gone, or one the token can't see this time: it is remembered for a
+// day, then read again (test/expiry-404-reread.test.js has the rest).
 test('an expired log is remembered in either form of its 410', async () => {
   const runs = [run(3, 'failure', 3, {jobs: [job(30, FAIL(1))]}), run(2, 'failure', 2, {jobs: [job(20, 'expired-client')]})];
   const first = await go(world({runs}), {});
@@ -337,18 +337,23 @@ test('an expired log is remembered in either form of its 410', async () => {
 });
 
 for (const kind of ['gone', 'gone-client']) {
-  test(`a log GitHub answers 404 for (${kind}) is expired in this call only: the next reads it again`, async () => {
+  test(`a log GitHub answers 404 for (${kind}) is remembered for a day, then read again`, async () => {
+    const HOUR = 60 * 60 * 1000;
+    const t0 = Date.parse('2026-12-01T12:00:00Z');
     const runs = [run(3, 'failure', 3, {jobs: [job(30, FAIL(1))]}), run(2, 'failure', 2, {jobs: [job(20, kind)]})];
-    const first = await go(world({runs}), {});
+    const first = await go(world({runs}), {}, tmp(), {now: () => t0});
     assert.strictEqual(first.output.coverage.logsExpired, 1, 'said in this call');
-    assert.ok(!jobEntries(JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'))).some((e) => e.expired === true), 'not remembered');
-    const again = world({runs});
-    const second = await go(again, {}, first.dataRoot);
-    assert.strictEqual(again.logsFetched(), 2, 'read again');
+    assert.ok(jobEntries(JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'))).some((e) => e.expired === true && e.expiredStatus === 404), 'remembered as a 404');
+    const soon = world({runs});
+    const second = await go(soon, {}, first.dataRoot, {now: () => t0 + HOUR});
+    assert.strictEqual(soon.logsFetched(), 1, 'not read again within the day');
     assert.strictEqual(second.output.coverage.logsExpired, 1, 'and said again');
+    const day = world({runs});
+    await go(day, {}, first.dataRoot, {now: () => t0 + 24 * HOUR});
+    assert.strictEqual(day.logsFetched(), 2, 'read again after it');
     // (and once it reads, it counts as any log does)
     const back = world({runs: [runs[0], run(2, 'failure', 2, {jobs: [job(20, FAIL(1))]})]});
-    const third = await go(back, {}, first.dataRoot);
+    const third = await go(back, {}, first.dataRoot, {now: () => t0 + 48 * HOUR});
     assert.strictEqual(back.logsFetched(), 2);
     assert.strictEqual(third.output.coverage.logsExpired, 0);
   });

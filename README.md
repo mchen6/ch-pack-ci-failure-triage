@@ -297,13 +297,14 @@ The pack's own words in the summary say the gaps when there are any.
   job ids, signatures, commit SHAs, dates, GitHub's conclusions, the error
   lines by the pack's keyed hash, and job names by the pack's keyed hash; no
   step's name, nor a hash of one, and never a raw line or a token. It remembers logs that
-  have expired or had nothing to compare, failed runs that had no job, and the jobs a run failed before
+  are past GitHub's retention or had nothing to compare, failed runs that had no job, and the jobs a run failed before
   it was re-run. A second call fetches only the logs it has not read, plus
   the triaged run's for their error lines, and lists a run's jobs again when
   the run is in progress, finished differently, or has a new attempt (where
   ch-access-github gives it). When the
   triaged run's log can no longer be read, its cached signature still gives
-  the history.
+  the history. A log GitHub answers 404 for (gone, or not visible to the
+  token) is remembered for a day, then read again.
 - The pack's key, `/data/.pack-key`: 32 random bytes, owner-only, made on
   first use. It keys the hashes the pack makes of branch names (for
   ch-step-dedupe, which only tells branches apart), of job names (how the
@@ -434,7 +435,10 @@ Three facts you can check on your own machine, with your ch-local home as
     their ids), `notFailed` for a run that was a success when listed, `gap`
     for a run an attempt before whose entry was never seen (first cached at
     attempt 2 or later, or an attempt skipped), `unsigned` for a log with
-    nothing to compare, and `expired` for a log past GitHub's retention.
+    nothing to compare, and `expired` for a log past GitHub's retention, gone,
+    or not visible to the token; one GitHub answered 404 for also has
+    `expiredStatus: 404` and `seenAt` (when GitHub answered), and is read
+    again a day after `seenAt`.
   - Beside the caches are the pack's key, `/data/.pack-key` (above). A cache
     that could not be read, or one of an older version, is moved aside as
     `fingerprints.json.unreadable-<time>`; an older version's step names are
