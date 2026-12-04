@@ -62,14 +62,13 @@ explain the failure reach the model.
 - **Which run:** with no `run_id`, the newest failed run of the repository,
   in any workflow and on any branch (a `branch` argument is not built yet).
   A `run_id` naming a run that did not fail (a success, a run still in
-  progress, a cancelled run with no failed job) is answered as such. A
-  success at attempt 2 or later that failed no job there has its attempt
-  before read (one listing, within `max_logs`; never an attempt before that):
-  what failed there is triaged as that attempt's failure, and the summary
-  says so first ("Run X passed when re-run, at attempt N; its attempt N-1
-  failed, and that failure is triaged here."). When that attempt failed no
-  job, or can't be read, the answer is `run-not-failed`, and its summary
-  says which.
+  progress, a cancelled run with no failed job) is answered as such. When
+  the run asked about is a success at attempt 2 or later with no failed job
+  in that attempt, the attempt just before it is read too (one more listing,
+  within `max_logs`; never an earlier attempt). What failed there is
+  triaged, and the summary says so first. When that attempt failed no job,
+  or can't be read, the answer is `run-not-failed`, and its summary says
+  which.
 - **Arguments, all optional:** `run_id` (digits, as a string or a number;
   default: the newest failed run),
   `repo`, `window` (default 100 runs), `max_logs` (default 20 logs per
@@ -121,10 +120,13 @@ five shapes). The triage result has exactly these fields:
     commit of this job's latest failure on a commit a run passed on, not always
     the triaged run's, and up to three runs on it that passed, nearest that
     failure first; the passes are runs passing, not this job; `createdAt` is
-    the run's creation; `rerun` marks a failed run that passed when re-run:
-    the triaged run itself when it is a success whose attempt before is
-    triaged, and only for a job of a name that passed at its latest attempt
-    and failed at the one before, never one of a name that passed there too),
+    the run's creation; `rerun` marks a failed run that passed when re-run.
+    `rerun` can also name the triaged run itself, when it is a success whose
+    attempt before is triaged. Then a job counts as flaky only if a job of
+    its name failed in that earlier attempt and passed in the latest one, and
+    no job of its name passed in the earlier attempt. When either attempt's
+    list of passed jobs is full (50 names, so it may be cut), no job counts
+    as flaky this way.),
     or `{rule: 'alternated', branch, times}` (the branch, redacted and
     screened, or null, where runs failing this way and passing runs
     alternated). The summary says it: for one flaky job, "a run on the commit
