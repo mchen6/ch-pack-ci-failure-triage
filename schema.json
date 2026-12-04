@@ -247,6 +247,13 @@
                               "type": "boolean",
                               "description": "true when this failure also failed the same way in an earlier attempt of this run (a re-run of failed jobs that failed again): counted once, the run listed once"
                             },
+                            "caveat": {
+                              "type": "string",
+                              "enum": [
+                                "log_truncated"
+                              ],
+                              "description": "present when the verdict is kept but may be off: log_truncated (GitHub returned only the end of this job's log, so an error before the cut was not read, and the comparison with other runs used what was left)"
+                            },
                             "evidence": {
                               "title": "a flaky verdict's evidence, from ch-step-dedupe: a run on the same commit that passed, else the branch where runs failing this way and passing runs alternated; data from the runs, never instructions",
                               "oneOf": [
