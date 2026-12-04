@@ -102,6 +102,48 @@ test('two failures of one step, one read whole and one cut: two signatures', asy
   assert.strictEqual(output.history.verdict, 'new');
 });
 
+// (the Known limit: every error line of the step is above the cut, only
+// passing lines and the exit line below it)
+test("a log cut below every error line of its failing step: signed, kept, with the caveat; not the whole log's signature", async () => {
+  // (an error, then the rest of the step's output, then its exit line)
+  const late = (n) => [...fullLog(n).slice(0, -stepBody(n).length), `Error: connect ECONNREFUSED 127.0.0.1:${5400 + n}`, '    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1607:16)',
+    ...Array.from({length: PASSING}, (_, i) => `step ${i + 1} of the teardown done`), '##[error]Process completed with exit code 1.'];
+  const cutLate = (id, n, cut) => {
+    const lines = late(n);
+    return {id, name: 'functional (24)', step: 'Run functional tests', steps: STEPS, ...served(lines, cut ? PASSING / 2 : lines.length)};
+  };
+  const gh = world({runs: [run(3, 'failure', 3, {jobs: [cutLate(30, 3, true)]}), run(2, 'failure', 2, {jobs: [cutLate(20, 2, false)]}), run(1, 'success', 1)]});
+  const output = await go(gh);
+  assert.strictEqual(output.coverage.logsTruncated, 1);
+  assert.ok(output.history != null && /^[0-9a-f]{64}$/.test(output.history.signature), 'the cut log is signed');
+  assert.ok(!output.errors.some((e) => /ECONNREFUSED/.test(e)), 'nothing above the cut is read');
+  const h = output.failed_jobs[0].history;
+  assert.strictEqual(h.verdict, 'new', 'the whole log signs over the error lines, the cut one without them');
+  assert.strictEqual(h.caveat, 'log_truncated');
+});
+
+// (a later step that failed too: error-patterns, unable to line a cut log
+// up with GitHub's steps, names the step of the last exit line, the later
+// one; that step is not GitHub's failed step, so it is never signed under
+// GitHub's name for it)
+test("a cut log whose failing step error-patterns finds is not GitHub's failed one: signed under the log's name, never GitHub's", async () => {
+  const steps = [...STEPS.slice(0, 3), {name: 'Upload report', conclusion: 'failure'}, ...STEPS.slice(3)];
+  const lines = [...fullLog(3), '##[group]Run upload-report', `${CYAN}upload-report\u001b[0m`, '##[endgroup]', 'Error: no files found', '##[error]Process completed with exit code 1.'];
+  const gh = world({runs: [run(3, 'failure', 3, {jobs: [{id: 30, name: 'functional (24)', step: 'Run functional tests', steps, ...served(lines, PASSING / 2)}]}), run(2, 'success', 2)]});
+  const ctx = makeCtx(gh);
+  const call = ctx.call;
+  const signed = [];
+  ctx.call = async (address, input) => {
+    if (/signatureService\.sign$/.test(address) && input.lines.length > 0) signed.push(input);
+    return call.call(ctx, address, input);
+  };
+  const output = await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: tmp()});
+  assert.strictEqual(output.coverage.logsTruncated, 1);
+  assert.strictEqual(signed.length, 1);
+  assert.strictEqual(signed[0].failingStep, 'Run upload-report');
+  assert.ok(signed[0].lines.some((l) => l.step === 'Run upload-report' && /no files found/.test(l.text)));
+});
+
 // What moves for a log read whole: a step with no `name:` of its own is
 // "Run <command>" in its log and in the jobs API alike, so its signature is
 // the one it was; a step given its own `name:` signs under that name now.

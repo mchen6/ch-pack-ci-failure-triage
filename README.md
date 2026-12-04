@@ -387,12 +387,14 @@ A failure that happened before can still read as `new` in these cases:
   and the same failure can read as new when its record is whole in one run
   and cut short in another.
 - **A long log, cut.** GitHub's MCP server returns only the end of a long
-  job's log. The failing step is still signed under GitHub's name for it, so
-  the same failure signs alike whether its log was cut or not, as long as its
-  error lines are inside the part that was returned. An error before the cut
-  is not read, so the signature can differ from the one the whole log gives,
-  and the failure can read as `new`. The job's history then has `caveat:
-  'log_truncated'`, and the coverage counts the log as truncated.
+  job's log. The failing step is signed under GitHub's name for it, so a
+  failure whose error lines fall inside the returned part signs alike whether
+  its log was cut or not. An error before the cut isn't read: the signature
+  can then differ from the one the whole log gives, and a repeat can read as
+  `new`. The job's history then has `caveat: 'log_truncated'`, and the
+  coverage counts the log as truncated. Only the triaged job's own log
+  carries the caveat: a comparison with another run whose log was cut, read
+  in this call or in an earlier one, carries none.
 - **After the failing step is renamed.** The step's name is part of the
   signature, so the same failure under a renamed step reads as `new`.
 - **A job that failed, with continue-on-error, in the attempt that passed a
