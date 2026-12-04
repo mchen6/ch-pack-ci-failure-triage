@@ -144,6 +144,32 @@ test("a cut log whose failing step error-patterns finds is not GitHub's failed o
   assert.ok(signed[0].lines.some((l) => l.step === 'Run upload-report' && /no files found/.test(l.text)));
 });
 
+// (the tail ends with checkout's post step and the job's end: log-clean
+// opens a post step at its "Post job cleanup." line and names it so, which
+// isLogCommandStep leaves out, as the jobs API's "Post …" steps are left out:
+// the two lists count the same steps)
+test("a cut log ending in a post step and the job's end: the failing step is signed under GitHub's name, with its own lines", async () => {
+  const tailed = (n) => [...fullLog(n), 'Post job cleanup.', '[command]/usr/bin/git version', 'git version 2.47.1', 'Cleaning up orphan processes'];
+  for (const cut of [false, true]) {
+    const lines = tailed(3);
+    const gh = world({runs: [run(3, 'failure', 3, {jobs: [{id: 30, name: 'functional (24)', step: 'Run functional tests', steps: STEPS, ...served(lines, cut ? PASSING / 2 : lines.length)}]}), run(2, 'success', 2)]});
+    const ctx = makeCtx(gh);
+    const call = ctx.call;
+    const signed = [];
+    ctx.call = async (address, input) => {
+      if (/signatureService\.sign$/.test(address) && input.lines.length > 0) signed.push(input);
+      return call.call(ctx, address, input);
+    };
+    const output = await triage({repo: 'acme/widgets', window: 50, maxLogs: 20, ownerHint: false}, ctx, {dataRoot: tmp()});
+    assert.strictEqual(output.coverage.logsTruncated, cut ? 1 : 0);
+    assert.strictEqual(signed.length, 1);
+    assert.strictEqual(signed[0].failingStep, 'Run functional tests', cut ? 'cut' : 'whole');
+    assert.ok(signed[0].lines.length > 0 && signed[0].lines.every((l) => l.step === 'Run functional tests'));
+    assert.ok(signed[0].lines.some((l) => /AssertionError/.test(l.text)), "the step's own error lines");
+    assert.ok(!signed[0].lines.some((l) => /orphan|git version/.test(l.text)), "no post step's line");
+  }
+});
+
 // What moves for a log read whole: a step with no `name:` of its own is
 // "Run <command>" in its log and in the jobs API alike, so its signature is
 // the one it was; a step given its own `name:` signs under that name now.
