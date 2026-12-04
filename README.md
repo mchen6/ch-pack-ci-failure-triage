@@ -114,7 +114,10 @@ five shapes). The triage result has exactly these fields:
     firstSeen, lastSeen, notCompared, why}`, and `earlierAttempt: true` when
     this failure also failed the same way in an earlier attempt of this run (a
     re-run of failed jobs that failed again: counted once, the run listed
-    once). `runIds` has up to ten of the newest, and `count` counts them all.
+    once), and `caveat: 'log_truncated'` when GitHub returned only the end of
+    this job's log: the verdict is kept, but an error before the cut was not
+    read, so it may be off. `runIds` has up to ten of the newest, and `count`
+    counts them all.
     A `flaky` verdict carries `evidence`, the rule that made it flaky: `{rule:
     'same-commit-passed', commit, passed: [{runId, createdAt, rerun?}]}` (the
     commit of this job's latest failure on a commit a run passed on, not always
@@ -163,7 +166,8 @@ five shapes). The triage result has exactly these fields:
       to have failed the same way (`seen_under_another_job_name`).
 
     "The same failure" means the same signature, for the job of the same
-    name. The signature is made from the failing step and its error lines as
+    name. The signature is made from the failing step, by GitHub's name for
+    the job's failed step when GitHub names one, and the step's error lines as
     the pack read them (before the screen), by ch-step-failure-signature, and
     keyed with this home's own key. Only runs that did not pass are listed, so
     when the triaged run is itself a success, the window's other successes
@@ -382,6 +386,13 @@ A failure that happened before can still read as `new` in these cases:
   failures that differ only in a value withheld there can read as recurring,
   and the same failure can read as new when its record is whole in one run
   and cut short in another.
+- **A long log, cut.** GitHub's MCP server returns only the end of a long
+  job's log. The failing step is still signed under GitHub's name for it, so
+  the same failure signs alike whether its log was cut or not, as long as its
+  error lines are inside the part that was returned. An error before the cut
+  is not read, so the signature can differ from the one the whole log gives,
+  and the failure can read as `new`. The job's history then has `caveat:
+  'log_truncated'`, and the coverage counts the log as truncated.
 - **After the failing step is renamed.** The step's name is part of the
   signature, so the same failure under a renamed step reads as `new`.
 - **A job that failed, with continue-on-error, in the attempt that passed a

@@ -449,7 +449,7 @@ test('each cached run records the algorithm that signed it; the same algorithm k
   assert.strictEqual(first.output.coverage.historyRebuilt, false, 'a first call rebuilds nothing');
   assert.strictEqual(signCalls(first.ctx), 3, 'no probe: the target\'s own sign output names the algorithm');
   const cache = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
-  assert.deepStrictEqual(jobEntries(cache).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules9+names3+src1.${require('../lib/cache').keyId(first.dataRoot)}`));
+  assert.deepStrictEqual(jobEntries(cache).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules9+names3+step1+src1.${require('../lib/cache').keyId(first.dataRoot)}`));
   const again = world({runs: THREE()});
   const second = await go(again, {}, first.dataRoot);
   assert.strictEqual(again.logsFetched(), 1, 'only the latest failed run, for its error lines');
@@ -474,7 +474,7 @@ for (const [why, set] of [['another algorithm', (r) => { r.algorithm = 'fs0+rule
     assert.match(second.output.summary, /; history rebuilt \(the cached history was out of date\)/);
     const rewritten = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
     assert.ok(!JSON.stringify(rewritten).includes('5'.repeat(64)), 'every one rewritten with the current algorithm');
-    assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules9+names3+src1.${require('../lib/cache').keyId(first.dataRoot)}`));
+    assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules9+names3+step1+src1.${require('../lib/cache').keyId(first.dataRoot)}`));
   });
 }
 
@@ -738,7 +738,7 @@ test('a cache signed over raw step names is rebuilt, and a step on disk is dropp
   await go(world({runs}), {}, dataRoot);
   const file = path.join(dataRoot, 'acme__widgets', 'fingerprints.json');
   const cache = JSON.parse(fs.readFileSync(file, 'utf8'));
-  for (const r of jobEntries(cache)) { r.algorithm = r.algorithm.replace(/\+names\d+(?:\+src\d+)?(?:\.[0-9a-f]+)?$/, '+names1'); r.step = 'Run npm test'; }
+  for (const r of jobEntries(cache)) { r.algorithm = r.algorithm.replace(/\+names\d+(?:\+step\d+)?(?:\+src\d+)?(?:\.[0-9a-f]+)?$/, '+names1'); r.step = 'Run npm test'; }
   fs.writeFileSync(file, JSON.stringify(cache));
   const {output} = await go(world({runs}), {}, dataRoot);
   assert.strictEqual(output.coverage.historyRebuilt, true);
