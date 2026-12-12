@@ -449,7 +449,7 @@ test('each cached run records the algorithm that signed it; the same algorithm k
   assert.strictEqual(first.output.coverage.historyRebuilt, false, 'a first call rebuilds nothing');
   assert.strictEqual(signCalls(first.ctx), 3, 'no probe: the target\'s own sign output names the algorithm');
   const cache = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
-  assert.deepStrictEqual(jobEntries(cache).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules9+names3+step1+src1.${require('../lib/cache').keyId(first.dataRoot)}`));
+  assert.deepStrictEqual(jobEntries(cache).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules10+names3+step1+src1.${require('../lib/cache').keyId(first.dataRoot)}`));
   const again = world({runs: THREE()});
   const second = await go(again, {}, first.dataRoot);
   assert.strictEqual(again.logsFetched(), 1, 'only the latest failed run, for its error lines');
@@ -474,7 +474,7 @@ for (const [why, set] of [['another algorithm', (r) => { r.algorithm = 'fs0+rule
     assert.match(second.output.summary, /; history rebuilt \(the cached history was out of date\)/);
     const rewritten = JSON.parse(fs.readFileSync(cacheFile(first.dataRoot), 'utf8'));
     assert.ok(!JSON.stringify(rewritten).includes('5'.repeat(64)), 'every one rewritten with the current algorithm');
-    assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules9+names3+step1+src1.${require('../lib/cache').keyId(first.dataRoot)}`));
+    assert.deepStrictEqual(jobEntries(rewritten).map((r) => r.algorithm), [0, 1, 2].map(() => `fs1+rules10+names3+step1+src1.${require('../lib/cache').keyId(first.dataRoot)}`));
   });
 }
 
@@ -1114,12 +1114,13 @@ test('a run cached with its attempt number is kept when a later list gives none,
   assert.deepStrictEqual((await listed(1, older)).sort(), ['7', '8', '9']);
   assert.deepStrictEqual(await listed(1, older), ['9']);
 });
-// (the final pass, s3 C2) a login past what owner-hint's declared input takes
-// (a bot login over 39 characters): refused at the hint, by the runtime's input
-// check, and the hint is dropped, never the call
+// (the final pass, s3 C2) a login past what owner-hint's declared input takes:
+// refused at the hint, by the runtime's input check, and the hint is dropped,
+// never the call. (ch-access-github 0.7.0 refuses a login over 39 characters
+// itself, so the login here is one it passes and owner-hint does not: an
+// Enterprise Managed Users suffix and "[bot]" together.)
 test('a login owner-hint\'s declared input refuses: the hint is dropped, never a failed call', async () => {
-  // (the report takes 39 and "[bot]" since 0.4.4: one past that)
-  const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90, FAIL(1))]})], commits: {[sha(9)]: `${'a'.repeat(40)}[bot]`}});
+  const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90, FAIL(1))]})], commits: {[sha(9)]: 'octo_emu1[bot]'}});
   const before = hopViolations().length;
   try {
     const {output} = await go(gh, {});
@@ -1131,6 +1132,16 @@ test('a login owner-hint\'s declared input refuses: the hint is dropped, never a
   } finally {
     hopViolations().length = before;
   }
+});
+// (ch-access-github 0.7.0) a login over 39 characters is refused by the commit
+// read itself (REMOTE_ANSWER_INVALID): that commit has no login, the hint is
+// given without it, and nothing reaches owner-hint's input check
+test('a commit whose author login GitHub\'s side refuses gives the hint without that login', async () => {
+  const gh = world({runs: [run(9, 'failure', 9, {jobs: [job(90, FAIL(1))]})], commits: {[sha(9)]: `${'a'.repeat(40)}[bot]`}});
+  const before = hopViolations().length;
+  const {output} = await go(gh, {});
+  assert.deepStrictEqual(output.owner_hint, {logins: [], why: []});
+  assert.deepStrictEqual(hopViolations().slice(before), []);
 });
 
 // ---- the medium on the final-pass PR ----
