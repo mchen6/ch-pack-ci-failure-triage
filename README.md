@@ -406,8 +406,8 @@ A failure that happened before can still read as `new` in these cases:
 A verdict can also be steered or misread:
 
 - A fork's pull-request runs, left out of the verdict, still fill places
-  among the runs the pack reads (the last `window` runs, 50 by default, at
-  most 100), so many of them can push the repository's own runs out of the
+  among the runs the pack reads (the last `window` runs, 100 by default, at
+  most 300), so many of them can push the repository's own runs out of the
   window, and a recurring or flaky failure can then read new.
 
 - Only runs started from the repository itself count toward new, recurring
