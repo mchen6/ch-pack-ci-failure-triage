@@ -4,27 +4,29 @@ countinghouse scenario: one call answers "why did CI fail?" with the failing ste
 
 ## How it compares
 
-We asked Claude Code the same question about 9 recently failed CI runs in popular public Python projects,
+We asked Claude Code the same question about 10 recently failed CI runs in popular public Python projects,
 four ways. The model and settings were the same each time (Claude Opus 5.5, medium effort); only the way
 it reached GitHub changed.
 
-| How Claude Code reached GitHub | Fully correct, of 9 (scorer 1 / scorer 2) | Token cost for all 9 |
+| How Claude Code reached GitHub | Fully correct, of 10 (scorer 1 / scorer 2) | Token cost for all 10 |
 |---|---|---|
-| **This pack, through ch-local** | **4 / 6** | **$1.07** |
-| GitHub's MCP server | 4 / 3 | $5.77 |
-| The `gh` CLI | 3 / 3 | $3.27 |
-| Code Mode, with GitHub's MCP server and `gh` | 3 / 3 | $3.52 |
+| **This pack, through ch-local** | **6 / 8** | **$1.12** |
+| The `gh` CLI | 6 / 7 | $2.69 |
+| Code Mode, with GitHub's MCP server and `gh` | 5 / 8 | $2.93 |
+| GitHub's MCP server | 4 / 7 | $4.94 |
 
-- **Fully correct** means the answer names the failing step and its deciding error, says which jobs
-  failed, and gives the right verdict: new, flaky or recurring, or that it can't be told. The criteria for each run were written
+- **On correctness, the pack tied for best; it didn't win.** It was the cheapest on every one of the 10 runs.
+- **Fully correct** means the answer gives what the key requires for that run: what failed and where, which
+  jobs failed, and the right verdict: new, flaky or recurring, or that it can't be told. The key was written
   and fixed before any answer existed.
 - Two scorers (Claude Opus 5.5 and Claude Sonnet 5.5) marked every answer without knowing which approach
-  wrote it. They disagreed on 3 answers. Counting each of those against the pack still gives 4 / 4 / 3 / 3.
-- No approach invented a failing test, file or error.
+  wrote it. They disagreed on 9 of the 40 answers. Counting each of those against the pack gives
+  6 / 7 / 8 / 7, in the table's order.
+- No approach invented a failing test, file, line or error.
 - The verdict is judged by the pack's own written verdict rule, which gives the pack a head start on that part.
 - **Cost** is each conversation's tokens priced at Anthropic's list prices.
-- It's a small sample: 9 runs, measured once, on this release (2026-11-29).
-  [How we measured, and the runs](docs/results-2026-11.md).
+- It's a small sample: 10 runs, measured once, on 2026-12-14, with pack 0.8.0 and ch-local 1.1.0.
+  [How we measured, and every result](docs/results-2026-12.md).
 
 **Status: preview.** Runs on [countinghouse](https://github.com/mchen6/countinghouse)
 8.0 or later. A scenario module of the countinghouse client packs: the one tool
