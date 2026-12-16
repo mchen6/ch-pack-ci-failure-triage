@@ -29,7 +29,7 @@ it reached GitHub changed.
   [How we measured, and every result](docs/results-2026-12.md).
 
 **Status: preview.** Runs on [countinghouse](https://github.com/mchen6/countinghouse)
-8.0 or later. A scenario module of the countinghouse client packs: the one tool
+9.0 or later. A scenario module of the countinghouse client packs: the one tool
 the model sees.
 
 ## What it does
@@ -440,7 +440,8 @@ ordinary text and pass.
 ## Verify it yourself
 
 Three facts you can check on your own machine, with your ch-local home as
-`<home>` (`$COUNTINGHOUSE_HOME`, or `~/.countinghouse`):
+`<home>` (`$COUNTINGHOUSE_HOME`, or `~/.countinghouse`; on Windows
+`%LOCALAPPDATA%\countinghouse`):
 
 - **The pack's only remote host is `https://api.githubcopilot.com`**,
   GitHub's MCP server, reached by ch-access-github with your token. The
@@ -475,7 +476,7 @@ Three facts you can check on your own machine, with your ch-local home as
     `fingerprints.json.unreadable-<time>`; an older version's step names are
     taken out first, and otherwise it holds whatever that file held.
   - `find <home>/module_data \( -name 'fingerprints.json*' -o -name .pack-key \)`
-    lists them all.
+    lists them all, on Linux and macOS.
 - **Usage is recorded on this machine**, in `<home>/store/usage`. `node
   <home>/app/node_modules/countinghouse/bin/countinghouse-usage.js
   --usageDir <home>/store/usage` prints the report outside any conversation
