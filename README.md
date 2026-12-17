@@ -20,8 +20,8 @@ it reached GitHub changed.
   jobs failed, and the right verdict: new, flaky or recurring, or that it can't be told. The key was written
   and fixed before any answer existed.
 - Two scorers (Claude Opus 5.5 and Claude Sonnet 5.5) marked every answer without knowing which approach
-  wrote it. They disagreed on 9 of the 40 answers. Counting each of those against the pack gives
-  6 / 7 / 8 / 7, in the table's order.
+  wrote it. They disagreed on 9 of the 40 answers. Counting each of those against the pack and for the
+  others gives 6 / 7 / 8 / 7, in the table's order: the pack would come last.
 - No approach invented a failing test, file, line or error.
 - The verdict is judged by the pack's own written verdict rule, which gives the pack a head start on that part.
 - **Cost** is each conversation's tokens priced at Anthropic's list prices.
@@ -63,8 +63,10 @@ explain the failure reach the model.
   `defaultRepo`.
 - **Which run:** with no `run_id`, the newest failed run of the repository,
   in any workflow and on any branch (a `branch` argument is not built yet).
-  A `run_id` naming a run that did not fail (a success, a run still in
-  progress, a cancelled run with no failed job) is answered as such. When
+  A `run_id` naming a run that did not fail and has no failed job (a
+  success, a run still in progress, a cancelled run) is answered as such. If
+  a run that did not fail has a failed job, its failed jobs are triaged,
+  unless a re-run of it has started since (`rerun-in-progress`, below). When
   the run asked about is a success at attempt 2 or later with no failed job
   in that attempt, the attempt just before it is read too (one more listing,
   within `max_logs`; never an earlier attempt). What failed there is
@@ -227,7 +229,7 @@ five shapes). The triage result has exactly these fields:
   - `runsUnplaced` counts the listed runs that might be this workflow's but
     couldn't be placed, because their workflow or the event that started them
     can't be told.
-  - `logsUnavailable` is a list of `{runId, job}`, each with `code`, the error code that kept that log from being read, when there is one. A code the pack doesn't recognise, on a log or a job list of an earlier run, still lists it here and never fails the triage.
+  - `logsUnavailable` is a list of `{runId, job}`, each with `code`, the error code that kept that log from being read, when there is one. A code the pack doesn't recognise that starts with `REMOTE_`, on a log or a job list of an earlier run, still lists it here and never fails the triage; any other code it doesn't recognise there fails the call, unless a rate limit has already stopped the reading.
   - `capHit` says the history was not read in full: max_logs was reached, 50
     logs or job lists could not be had, or GitHub answered with a rate limit,
     after which the triage asks GitHub nothing more. The runs not read count as
@@ -235,7 +237,7 @@ five shapes). The triage result has exactly these fields:
 
 When no run in the window failed, the answer has exactly `{status:
 'no-failed-run', summary, lastSuccess, coverage}`. `lastSuccess` is `{id,
-url, branch, commit, workflow, createdAt}`, or `null`. When a `run_id` names a run that did not fail, or the latest failed run
+url, branch, commit, workflow, createdAt}`, or `null`. When a `run_id` names a run that did not fail and has no failed job, or the latest failed run
 listed is found, asked again, to have finished otherwise, it has exactly `{status: 'run-not-failed',
 summary, run, coverage}`, with `run` as `{id, conclusion}` (`conclusion` is
 `null` while the run is in progress). When a `run_id` names a cancelled run with no failed job, or no run in the window failed and the newest cancelled run a push started has a job that ran a step, the answer has exactly `{status: 'run-cancelled', summary, run, cancelled_jobs, coverage}`, with `run` as `{id, conclusion: 'cancelled'}` and, for each such job (at most 3: the ones that ran longest of the first 20 GitHub lists), `{job, ran_seconds, step, last_line}`: how long it ran, the step it was cancelled in (shown as a failed step is) and its last line before the cancel, screened. GitHub cancels a job alike when a person cancels the run, when a later push does, and when the job reaches its time limit, so nothing is judged, and nothing is signed or kept as a failure. When the triaged run is re-run while the pack reads it,
